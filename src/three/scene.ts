@@ -21,7 +21,7 @@ import {
   stackOn,
   stackedHeights,
 } from "../lib/model";
-import { plyMaterialById, plyMaterialOf } from "../lib/defaults";
+import { DEFAULT_DRAWER_PROFILE_ID, defaultDrawerProfiles, plyMaterialById, plyMaterialOf } from "../lib/defaults";
 import { modelBounds } from "./bounds";
 
 /* ================= materials ================= */
@@ -94,6 +94,7 @@ const DEFAULT_SETTINGS_FALLBACK: Settings = {
   drawerHoleYStart: 60, drawerHoleYStep: 55,
   kitchenHoleYStart: 75, kitchenHoleLastOffset: 55,
   drawerBoxFrontDeduct: 33, drawerBoxBackDeduct: 49, drawerBoxHiddenExtra: 50, drawerBoxDepthFix: 7,
+  drawerProfiles: defaultDrawerProfiles(), defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
   bomWastePct: 10,
 };
 /** per-material opacity 0..1 — below 1 the panels become see-through */

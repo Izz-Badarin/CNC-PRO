@@ -1,4 +1,4 @@
-import type { Cabinet, CabinetType, ColumnSpec, DrawerSpec, DoorSpec, PanelItem, PlywoodMaterial, RowSpec, Settings } from "../types";
+import type { Cabinet, CabinetType, ColumnSpec, DrawerSlideProfile, DrawerSpec, DoorSpec, PanelItem, PlywoodMaterial, RowSpec, Settings } from "../types";
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -6,6 +6,11 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export const DEFAULT_PLY_ID = "ply-default";
 export const DEFAULT_PLY_COLOR = "#b78a58";
+
+/* ---- drawer slide hardware library ids (declared early: DEFAULT_SETTINGS uses them) ---- */
+/** id of the built-in local-brand profile */
+export const DOMICILE_PROFILE_ID = "domicile-standard";
+export const DEFAULT_DRAWER_PROFILE_ID = DOMICILE_PROFILE_ID;
 /** the stock polyboard material, before the user customizes it */
 export const STOCK_PLY_NAME = "Default Polyboard";
 /** white laminated board — the default look */
@@ -58,6 +63,12 @@ export const partMatName = (S: Settings, p: { material: string; matId?: string |
 };
 
 /**
+ * Drawer slide lengths offered by the app (cm). Declared before DEFAULT_SETTINGS
+ * because the built-in DOMICILE profile reads it while the object is built.
+ */
+export const AVAILABLE_DRAWER_DEPTHS = [25, 30, 35, 40, 45, 50];
+
+/**
  * Drawer slide-hole X pattern by slide depth (cm), measured mm from the FRONT
  * edge of the side panel. These are the physical hole locations along the
  * slider rail — one key per slide depth, editable in Settings → Drilling.
@@ -91,6 +102,15 @@ export function migrateSettings(raw: Partial<Settings> | undefined | null): Sett
     base.slideHolePatterns = Object.fromEntries(AVAILABLE_DRAWER_DEPTHS.map((k) => [String(k), patArr.map(Number)])) as Record<string, number[]>;
   }
   base.slideHolePatterns = normalizeSlidePatterns(base.slideHolePatterns);
+  // drawer slide hardware library — always present, ids unique, DOMICILE guaranteed
+  // Preserve the shop's actual saved table when introducing its local profile.
+  base.drawerProfiles = normalizeDrawerProfiles(raw?.drawerProfiles ?? [{
+    ...domicileProfile(),
+    holePatterns: Object.fromEntries(AVAILABLE_DRAWER_DEPTHS.map((cm) => [String(cm), [...base.slideHolePatterns[String(cm)]]])),
+  }]);
+  if (!base.drawerProfiles.some((p) => p.id === base.defaultDrawerProfileId && !p.archived)) {
+    base.defaultDrawerProfileId = DOMICILE_PROFILE_ID;
+  }
   // sheet size is LOCKED to 2440×1220 (older saves may still carry it swapped portrait)
   base.sheetW = 2440;
   base.sheetH = 1220;
@@ -201,6 +221,9 @@ export const DEFAULT_SETTINGS: Settings = {
   drawerBoxBackDeduct: 49,
   drawerBoxHiddenExtra: 50,
   drawerBoxDepthFix: 7,
+  // drawer slide HARDWARE profiles — DOMICILE ships built in (unverified/local)
+  drawerProfiles: defaultDrawerProfiles(),
+  defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
 
   // BOM waste / loss allowance — every net BOM qty gets an "order" qty on top
   bomWastePct: 10,
@@ -257,7 +280,6 @@ export function bomOrderQty(net: number, unit: string, item: string, pct: number
 
 /* ================= drawer system ================= */
 
-export const AVAILABLE_DRAWER_DEPTHS = [25, 30, 35, 40, 45, 50];
 export const DEFAULT_SLIDE_CM = 50;
 
 /** geometric fallback per slide depth (cm): front pair 39/71, mid-slide,
@@ -295,6 +317,119 @@ export const KITCHEN_SLIDE_CM = 50;
 export const KITCHEN_SLIDE_PATTERN = [38, 61, 261.5, 294.5];
 export const KITCHEN_FIRST_HOLE_Y = 75;
 export const KITCHEN_LAST_DRAWER_OFFSET = 55;
+
+/* ================= drawer slide HARDWARE profiles ================= */
+
+/**
+ * The built-in DOMICILE profile — the shop's own locally-supplied ball-bearing
+ * slide. It mirrors the existing per-depth drilling table so every saved project
+ * drills EXACTLY as before after the upgrade.
+ *
+ * It is deliberately `verified: false`: the numbers are this project's own
+ * working table, not a manufacturer drawing, so the app claims nothing about
+ * them. Measure your slide, correct the numbers, then tick "Verified" and record
+ * the source — only then does it stop being flagged as unverified.
+ */
+export function domicileProfile(): DrawerSlideProfile {
+  return {
+    id: DOMICILE_PROFILE_ID,
+    brand: "DOMICILE",
+    model: "DOMICILE Local Ball-Bearing",
+    lengthsCm: [...AVAILABLE_DRAWER_DEPTHS],
+    holePatterns: Object.fromEntries(
+      AVAILABLE_DRAWER_DEPTHS.map((d) => [String(d), [...(DEFAULT_SLIDE_HOLE_PATTERNS[String(d)] ?? getDrawerHolePattern(d))]]),
+    ),
+    verified: false,
+    notes: "Local brand baseline — numbers come from the project per-depth table, NOT a manufacturer drawing. Measure the slide you actually buy, correct the patterns, then tick Verified and record the source.",
+  };
+}
+
+export function defaultDrawerProfiles(): DrawerSlideProfile[] {
+  return [domicileProfile()];
+}
+
+/** positive-integer mm/cm value or 0 when not usable */
+const posInt = (v: unknown): number => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/** sanitize one profile from storage / import / share link */
+export function migrateDrawerProfile(p?: Partial<DrawerSlideProfile> | null, fallbackId?: string): DrawerSlideProfile {
+  const lengths = Array.from(new Set((Array.isArray(p?.lengthsCm) ? p!.lengthsCm : []).map(posInt).filter((n) => n > 0))).sort((a, b) => a - b);
+  const raw = p?.holePatterns && typeof p.holePatterns === "object" ? p.holePatterns : {};
+  const holePatterns: Record<string, number[]> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = posInt(k);
+    const arr = Array.isArray(v) ? v.map(Number).filter((n) => Number.isFinite(n) && n > 0) : [];
+    if (key > 0 && arr.length) holePatterns[String(key)] = arr;
+  }
+  const back = Number(p?.boxBackDeduct);
+  const depthFix = Number(p?.boxDepthFix);
+  return {
+    id: typeof p?.id === "string" && p.id.trim() ? p.id : (fallbackId ?? uid()),
+    brand: String(p?.brand ?? "").trim() || "DOMICILE",
+    model: String(p?.model ?? "").trim() || "Unnamed slide",
+    lengthsCm: lengths.length ? lengths : [...AVAILABLE_DRAWER_DEPTHS],
+    holePatterns,
+    verified: p?.verified === true,
+    source: String(p?.source ?? "").trim() || undefined,
+    boxBackDeduct: p?.boxBackDeduct != null && Number.isFinite(back) && back >= 0 ? back : undefined,
+    boxDepthFix: p?.boxDepthFix != null && Number.isFinite(depthFix) && depthFix >= 0 ? depthFix : undefined,
+    notes: String(p?.notes ?? "").trim() || undefined,
+    archived: p?.archived === true,
+  };
+}
+
+/** always returns a usable profile list — DOMICILE is never missing, ids unique */
+export function normalizeDrawerProfiles(list?: (Partial<DrawerSlideProfile> | null | undefined)[] | null): DrawerSlideProfile[] {
+  const seen = new Set<string>();
+  const out: DrawerSlideProfile[] = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const p = migrateDrawerProfile(raw);
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    out.push(p);
+  }
+  if (!out.some((p) => p.id === DOMICILE_PROFILE_ID)) out.unshift(domicileProfile());
+  return out;
+}
+
+/**
+ * The profile a drawer drills with: explicit drawer id → project default →
+ * first entry. Never returns undefined (DOMICILE is always present).
+ */
+export function resolveDrawerProfile(
+  id: string | undefined | null,
+  S: Partial<Pick<Settings, "drawerProfiles" | "defaultDrawerProfileId">> | undefined | null,
+): DrawerSlideProfile {
+  const list = normalizeDrawerProfiles(S?.drawerProfiles);
+  return (
+    list.find((p) => p.id === id) ??
+    list.find((p) => p.id === S?.defaultDrawerProfileId) ??
+    list.find((p) => p.id === DOMICILE_PROFILE_ID) ??
+    list[0]
+  );
+}
+
+/** profiles offered in the drawer pickers (archived ones hidden unless already selected) */
+export function selectableDrawerProfiles(list: DrawerSlideProfile[]): DrawerSlideProfile[] {
+  const active = list.filter((p) => !p.archived);
+  return active.length ? active : list;
+}
+
+/**
+ * Content signature of a profile's MANUFACTURING data (hole patterns + box
+ * deductions). Only those fields are included: renaming a model or editing notes
+ * must not look like a dimension change. Used to detect a library edit that
+ * happened AFTER a drawer was built with the profile.
+ */
+export function profileSignature(p: DrawerSlideProfile | undefined | null): string {
+  if (!p) return "";
+  const lens = [...p.lengthsCm].sort((a, b) => a - b);
+  const pats = lens.map((l) => `${l}:${(p.holePatterns[String(l)] ?? []).join(",")}`);
+  return `b${p.boxBackDeduct ?? "-"}|d${p.boxDepthFix ?? "-"}|${pats.join("|")}`;
+}
 
 /**
  * Drawer slide depth for a cabinet with usable (carcass) depth `carcassDepthMm`.

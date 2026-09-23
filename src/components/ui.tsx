@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { Inbox } from "lucide-react";
 import { cn } from "../utils/cn";
@@ -66,15 +67,31 @@ export function Num({
   void min;
   void max;
   void step;
+  // Draft typing: while the user edits, the raw text is kept locally so clearing
+  // the field does NOT immediately write 0 into the cabinet (which used to fire
+  // re-nesting / validation on garbage mid-typing). Valid numbers commit live;
+  // an empty/invalid draft reverts to the previous value on blur.
+  const [draft, setDraft] = useState<string | null>(null);
+  const canonical = Number.isFinite(value) ? String(Math.round(value * 100) / 100) : "0";
   return (
     <input
       type="number"
       step="any"
       className={cn("inp", className)}
-      value={Number.isFinite(value) ? Math.round(value * 100) / 100 : 0}
+      value={draft !== null ? draft : canonical}
       onChange={(e) => {
-        const v = parseFloat(e.target.value);
-        onChange(Number.isFinite(v) ? v : 0);
+        const raw = e.target.value;
+        setDraft(raw);
+        const v = parseFloat(raw);
+        // commit only complete numbers — an empty box or a lone "-" stays local
+        if (raw.trim() !== "" && Number.isFinite(v)) onChange(v);
+      }}
+      onBlur={() => {
+        if (draft !== null) {
+          const v = parseFloat(draft);
+          if (!Number.isFinite(v)) onChange(value); // restore the previous value
+          setDraft(null);
+        }
       }}
     />
   );

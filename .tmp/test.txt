@@ -1,0 +1,304 @@
+
+> react-vite-tailwind@0.0.0 test
+> npx esbuild tests/geometry.smoke.test.ts --bundle --platform=node --format=cjs --outfile=.tmp/smoke.cjs --log-level=warning && node .tmp/smoke.cjs
+
+  PASS  kick exists on base unit
+  PASS  kick height = setting
+  PASS  kick front w = 600−2×16.5
+  PASS  kick side w = carcassDepth−50
+  PASS  no kick on wall unit
+  PASS  kickH helper
+  PASS  stacked: 4 side panels
+  PASS  stacked: 2 tops
+  PASS  stacked: 2 bottoms
+  PASS  stacked: 2 backs
+  PASS  stacked: no validation errors
+  PASS  stackedHeights
+  PASS  stackOn
+  PASS  slide holes = pattern × 2 side panels
+  PASS  slide holes within panel bounds
+  PASS  shelf pins count
+  PASS  manual shelf Y places pins at 240
+  PASS  banding > 0
+  PASS  mdf sheet 3050×1220
+  PASS  plywood sheet 2440×1220
+  PASS  long MDF door nests on 3050 sheet
+  PASS  cover panel becomes a part
+  PASS  exactly one full-height door
+  PASS  door spans full height
+  PASS  door has 2× Ø35 hinge cups (auto)
+  PASS  plywood side panels have ZERO hinge holes
+  PASS  hinge-count override → 4 cups
+  PASS  skipNest: test cabinet has parts
+  PASS  skipNest: flag attached
+  PASS  skipNest: nesting drops the unchecked part
+  PASS  skipNest: DXF shrinks when a part is excluded
+  PASS  sizeOverride: test cabinet has rect parts
+  PASS  sizeOverride: dims applied on the sheet part
+  PASS  sizeOverride: flag attached
+  PASS  sizeOverride: nesting area grows with override
+  PASS  sizeOverride: DXF length changes with override
+  PASS  panel: oak MDF part exists
+  PASS  panel: thk 0 → MDF auto 19mm
+  PASS  panel: oak MDF banded + grain locked
+  PASS  panel: ply thk 0 → auto 16.5mm + banded
+  PASS  panel: allParts has no panels by default
+  PASS  hinges: 899mm → 2
+  PASS  hinges: 900mm → 3 (was 2)
+  PASS  hinges: 1000mm → 3 (was 2)
+  PASS  hinges: 1200mm → 3
+  PASS  hinges: 1799mm → 3
+  PASS  hinges: 1800mm → 4
+  PASS  hinges: 2000mm → 4
+  PASS  hinges: 2399mm → 4
+  PASS  hinges: 2400mm → 5
+  PASS  hinges: 2600mm → 5 (was 6)
+  PASS  hinges: 2999mm → 5
+  PASS  hinges: 3000mm → 6
+  PASS  cups: 4 hinges → 4 cups
+  PASS  cups: first at 140 from bottom
+  PASS  cups: last at 140 from top
+  PASS  rail: 1 rail → 2 pilots at rail center
+  PASS  rail: double → 4 pilots (2 per rail)
+  PASS  rail: pilots at both rail heights
+  PASS  cover: MDF thk 0 → auto 19mm
+  PASS  cover: ply thk 0 → auto 16.5mm
+  PASS  cover: explicit thk wins
+  PASS  railShelf auto: 1000mm space / 250 gap → 3 shelves
+  PASS  railShelf auto: first shelf at rail + 60
+  PASS  railShelf auto: every gap after the first ≥ 250
+  PASS  railShelf manual: exact Y positions
+  PASS  doorDims: auto height from section
+  PASS  doorDims: manual H override wins, width untouched
+  PASS  glass door: no cut part in allParts
+  PASS  glass ref: exactly one reference part
+  PASS  glass ref: flagged reference:true
+  PASS  glass ref: 2 cups for a 614mm leaf
+  PASS  glass ref: Ø35 cups on the hinged (right) edge
+  PASS  glass ref: cups at 140 / dh-140
+  PASS  dxf J: default-matId panel kept in the DEFAULT plywood export
+  PASS  dxf: no GLASS DOOR REF (BOM only)
+  PASS  dxf: Ø35 cup CIRCLEs still excluded
+  PASS  dxf: only core R12 entities (LINE/CIRCLE/TEXT)
+  PASS  dxf: declares $ACADVER AC1009 (AutoCAD R12)
+  PASS  dxf: banding arrows drawn as BANDING LINEs
+  PASS  bend: side panel banded on one edge = its length
+  PASS  bend: shelf front edge = its width
+  PASS  bend: 4 edges = 2w + 2h
+  PASS  front: auto-flow side by side
+  PASS  front: manual layout wins (dragged cabinet)
+  PASS  front: unplaced cabinets reflow after the placed one
+  PASS  panels: manual layout first, auto after rightmost
+  PASS  elev html: title + mm note
+  PASS  elev html: overall width dimension
+  PASS  elev html: chain segments (600 / 4-gap / 600)
+  PASS  elev dxf: 4 layers
+  PASS  elev dxf: overall text
+  PASS  elev dxf: INSUNITS mm
+  PASS  elev dxf: ends with EOF
+  PASS  elev svg: per-cabinet W/H labels
+  PASS  elev svg: empty project → empty string
+  PASS  obj: 24 vertices (8 corners x 3 faces, no dedup)
+  PASS  obj: 1m cube exports as 1000mm
+  PASS  obj: floor corner at origin
+  PASS  back: carries the cabinet matId
+  PASS  back: material stays 'back' (banding/grain rules untouched)
+  PASS  back: nesting groups per plywood, not back@def
+  PASS  back stacked: one back per box
+  PASS  back stacked: every box back follows the plywood
+  PASS  back: no matId → project default plywood
+  PASS  doorDims: auto h = row − 2×gap
+  PASS  doorDims: auto w = face − 2×gap
+  PASS  doorDims: wAuto/hAuto reported
+  PASS  doorDims: height override wins
+  PASS  doorDims: width override wins
+  PASS  doorDims: double leaf splits the opening
+  PASS  fullDoor auto dims span the carcass, not the cabinet
+  PASS  slot: global slotFromFront used by default
+  PASS  slot: per-cabinet override wins over global
+  PASS  slot: groove sits 120mm from the front end of the depth axis
+  PASS  slot: groove width = settings.slotWidth
+  PASS  fullDoor mdf-left: one full-height MDF door part per leaf on a stacked box
+  PASS  fullDoor mdf-left: single leaf
+  PASS  fullDoor leaf covers the stacked boxes
+  PASS  fullDoor mdf-right: one full-height MDF door part per leaf on a stacked box
+  PASS  fullDoor mdf-double: one full-height MDF door part per leaf on a stacked box
+  PASS  fullDoor mdf-double: two leaves
+  PASS  fullDoor glass-*: no plywood/MDF cut part (reference only)
+  PASS  fullDoor off: no cabinet-level door parts
+  PASS  shelf parts exist for the pin math
+  PASS  report: no 'Drawer boxes' hardware row
+  PASS  report: shelf pins use the ×4 rule
+  PASS  report: hinge note carries the NEW bands
+  PASS  exploded report: non-trivial html
+  PASS  exploded report: one section per cabinet
+  PASS  exploded report: exploded + open-door pages
+  PASS  exploded report: per-cabinet panel size table
+  PASS  exploded report: drilling map page
+  PASS  exploded report: vectors only, no external assets
+  PASS  exploded report: table names the plywood, not 'plywood'
+  PASS  2D overlap: same Z → overlap flagged
+  PASS  2D overlap: different Z (500mm) → NO overlap
+  PASS  2D overlap: touching edges (same Z) → NOT overlap
+  PASS  2D overlap: 1mm Z diff = same plane
+  PASS  2D overlap: panel with different Z → NO overlap
+  PASS  bom report: glass door line present with size
+  PASS  bom report: glass door qty = cabinet qty (2), ordered exact (no +10%)
+  PASS  bom report: glass row notes NOT in DXF
+  PASS  dxf: zero mentions of glass in every flat export
+  PASS  band L: front edge = bottom after rotation
+  PASS  band R: front edge = top after rotation (mirrored)
+  PASS  band L: slide holes measured from the front edge (bottom) = 35cm pattern
+  PASS  band R: mirrored slide holes measured from the front edge (top) = 35cm pattern
+  PASS  Top keeps w=span (not rotated)
+  PASS  Shelf keeps w=span
+  PASS  oak back: grain locked (follows the oak rule)
+  PASS  oak back: long side along Length
+  PASS  white back: grain free (unchanged)
+  PASS  veneer back (default): material 'back' @ backThk
+  PASS  veneer back (default): carcass depth deducts 5mm
+  PASS  plywood back: material flips to the carcass board
+  PASS  plywood back: full carcass thickness (bodyThk)
+  PASS  plywood back: follows the cabinet matId
+  PASS  plywood back: grain locked (oak rule)
+  PASS  plywood back: carcass depth deducts 18mm
+  PASS  plywood back (stacked): both box backs flip to plywood @ 18mm
+  PASS  backThkOf: plywood override = bodyThk · veneer = backThk
+  PASS  glass front: doorMaterial thickness = glassThk (19)
+  PASS  glass front: doorMaterial thickness follows the setting (10)
+  PASS  glass front: frontThk = glassThk
+  PASS  glass front: carcass depth deducts glassThk (not legacy 10)
+  PASS  glass front: default setting is 19mm
+  PASS  panel number: P5 prefix
+  PASS  panel duplicate number: P5-A suffix
+  PASS  panel duplicate number: P5-B suffix
+  PASS  panel pack: qty = 3
+  PASS  panel pack: default qty = 1
+  PASS  panel no number: name untouched
+  PASS  panel pack: size/edges untouched
+  PASS  drawer side still carries band data (BOM counts it)
+  PASS  drawer side: zero BANDING markers in DXF
+  PASS  cabinet side: BANDING markers kept
+  PASS  mdf auto: tall door nested (not unplaced)
+  PASS  mdf auto: tall door lands on a 3050 sheet
+  PASS  3D includes every quantity instance
+  PASS  3D auto row starts after ALL placed copies regardless of order
+  PASS  3D preserves manual elevation and copy spacing
+  PASS  3D auto mode lays out all copies side by side
+  PASS  3D invalid layout falls back to auto row
+  PASS  3D measurements ignore labels and preserve world scale
+  PASS  3D fit stays stable after label scaling and layer toggles
+  PASS  3D bounds include placement
+  PASS  empty 3D bounds remain empty
+  PASS  side view is an svg
+  PASS  side view shows depth + height
+  PASS  side view includes raw panels
+  PASS  T cover min width = cabinet + L/R cover thicknesses
+  PASS  T cover centered on the assembly (equal L/R)
+  PASS  raising T cover width grows BOTH sides (center unchanged)
+  PASS  cut list: T cover uses the span size + noRotate + depth as height
+  PASS  cut list: B cover spans too
+  PASS  cut list: L cover auto-rotates upright (keeps H×D, noRotate off)
+  PASS  nesting: plywood T cover keeps span (never rotated)
+  PASS  legacy partial covers default sensibly (L depth×height, T width + L cover)
+  PASS  3D back uses the cabinet plywood colour
+  PASS  3D back is textured like non-solid plywood
+  PASS  3D back (wide) keeps grain along the span (no 90° rotate)
+  PASS  3D back (tall) runs grain vertically
+  PASS  3D back uses the plywood opacity
+  PASS  3D visible drawer MDF front sits ON the front face
+  PASS  3D visible drawer MDF front uses the MDF colour
+  PASS  3D hidden drawer MDF front is recessed by hiddenFrontInset
+  PASS  3D T cover spans cabinet + L/R covers (636 × 19 × 480)
+  PASS  3D T cover centered on the assembly
+  PASS  3D T cover covers BOTH left (−18) and right (618) cover faces
+  PASS  3D T cover sits on top of the cabinet
+  PASS  rotation: canonical id stable across manual 90°
+  PASS  rotation: manual 90° swaps W/H
+  PASS  rotation: hole count preserved
+  PASS  rotation: every hole stays inside the panel
+  PASS  rotation: note marks the manual pass
+  PASS  rotation: band Top→Right through the same map
+  PASS  rotation: allParts honors the override
+  PASS  rotation: merged list keeps the rotated dims
+  PASS  rotation: drilling sees the same holes, rotated
+  PASS  rotation: nesting packs the rotated size
+  PASS  rotation: DXF output reflects the override
+  PASS  rotation: no overrides → unchanged parts
+  PASS  drawer bottom: veneer material kept
+  PASS  drawer bottom: follows the cabinet plywood (oak)
+  PASS  drawer bottom: grain locks like the back panel
+  PASS  drawer bottom: nested with its plywood, not back@def
+  PASS  drawer bottom: no matId → project default plywood
+  PASS  exploded: every hole of every part is inside its own W×H
+  PASS  exploded: drilling map uses the TRUE cut size
+  PASS  exploded: drilling map shows the TRUE hole count
+  PASS  exploded: banded (front) edge labeled for orientation
+  PASS  exploded: per-part holes drawn on the layout
+  PASS  interactive: one xp-block per cabinet
+  PASS  interactive: slider + Assembled/Exploded buttons
+  PASS  interactive: inline IIFE, no external assets
+  PASS  interactive: JSON data parses + parts in canvas (assembled & exploded)
+  PASS  openDoor: tall full door shows 4 real cups
+  PASS  openDoor: short glass door shows 2 real cups
+  PASS  hardware: TallHinge table cups == generator cups
+  PASS  hardware: ShortHinge table cups == generator cups
+  PASS  elevation: tight single canvas is portrait for a tall cabinet
+  PASS  elevation: multi-cabinet canvas stays 1560×880
+  PASS  railShelf 60-first: tiny space → no shelf
+  PASS  railShelf 60-first: small space → exactly the 60mm shelf + holes
+  PASS  railShelf 60-first: custom offset honored
+  PASS  railShelf 60-first: first shelf brings pin holes
+  PASS  waste: missing field → 10% default
+  PASS  waste: explicit 0 honored, >100 clamped
+  PASS  waste: sheets/pcs ceil to whole units
+  PASS  waste: meters ceil to 0.1
+  PASS  waste: zero stays zero
+  PASS  waste: old settings migrate to 10%
+  PASS  waste: BOM report has Net/Order columns
+  PASS  waste: exploded report has Net/Order columns
+  PASS  wasteItem: edge banding / shelf pins / hinges get waste
+  PASS  wasteItem: other items do NOT get waste
+  PASS  orderQty: waste applied to hinges
+  PASS  orderQty: exact net for sheets
+  PASS  orderQty: exact net for hanging rails (meters)
+  PASS  orderQty: exact net for drawer slides
+  PASS  rail BOM: hanging rails shown in meters
+  PASS  rail BOM: hanging rails order = net (no +10%)
+  PASS  rail BOM: double rail counted as 2 rails in meters
+  PASS  rail BOM: cabinet qty multiplies rail meters
+  PASS  kitchen 35cm holes = standard 35cm holes (slider moves the holes)
+  PASS  kitchen 35cm holes ≠ kitchen 50cm pattern
+  PASS  save json includes project.panels
+  PASS  hinge single-source: cab 0 drillOps cups == 4
+  PASS  hinge single-source: cab 1 drillOps cups == 4
+  PASS  hinge single-source: cab 2 drillOps cups == 4
+  PASS  hinge single-source: cab 3 drillOps cups == 4
+  PASS  hinge single-source: cab 4 drillOps cups == 4
+  PASS  hinge single-source: cab 5 drillOps cups == 4
+  PASS  hinge single-source: cab 6 drillOps cups == 4
+  PASS  BOM hinges: 14 doors × 2 = 28 (not 56)
+  PASS  BOM hinges: qty 2 cabinet → 8
+  PASS  resolver: per-drawer override wins
+  PASS  resolver: kitchen@50cm uses the kitchen pattern (38 first)
+  PASS  resolver: kitchen drawer on OTHER depth follows the per-depth table
+  PASS  resolver: standard drawer follows the per-depth table
+  PASS  per-depth patterns are ALL distinct
+  PASS  per-drawer override: 6 slide ops (3 per side)
+  PASS  sub-section drawers drill slide holes (2 drawers × 4 × 2 sides = 16)
+  PASS  sub-section slide X stays on the panel (≥0)
+  PASS  duplicate keeps drawer yOffset
+  PASS  duplicate keeps drawer holePatternX
+  PASS  validate flags slide-hole X beyond carcass depth
+  PASS  validate flags invalid pattern values
+  PASS  validate errors on stacked corner cabinets
+  PASS  save json includes skipNest overrides
+  PASS  save json includes sizeOverride entries
+  PASS  autoshots: headless (no window) → empty quad, no throw
+  PASS  load returns project with panels
+  PASS  load still returns cabinets
+  PASS  load returns skipNest overrides
+  PASS  load returns sizeOverride entries
+  PASS  load sizeOverride value intact
+
+All tests passed.

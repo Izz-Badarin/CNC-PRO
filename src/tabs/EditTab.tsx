@@ -17,8 +17,9 @@ import {
   Copy,
 } from "lucide-react";
 import type { Cabinet, ColumnSpec, CoverPanel, DrawerSpec, DoorSpec, RowSpec, Settings } from "../types";
-import { AVAILABLE_DRAWER_DEPTHS, duplicateCabinet, HINGE_BRANDS, mkColumn, mkDoor, mkDrawer, nextCopyName, plyMaterialById, plyMaterialsOf, recommendedShelves, shelfGap, slideDepthForCabinet, TYPE_META, uid, type LibraryItem } from "../lib/defaults";
+import { AVAILABLE_DRAWER_DEPTHS, duplicateCabinet, HINGE_BRANDS, mkColumn, mkDoor, mkDrawer, nextCopyName, plyMaterialById, plyMaterialsOf, recommendedShelves, resolveDrawerProfile, selectableDrawerProfiles, shelfGap, slideDepthForCabinet, TYPE_META, uid, type LibraryItem } from "../lib/defaults";
 import { boxHeight, carcassDepth, columnFaceWidth, columnHasDrawers, columnLayout, coverPanelDims, coverSpanWidth, doorDims, drawerBank, effectiveHingeCount, generateCabinetParts, isCorner, isNotched, kickH, railShelfYs, stackOn, stackedHeights, validateCabinet } from "../lib/model";
+import { assignDrawerProfile } from "../lib/drawerHardware";
 /* English-only labels */
 const L: Record<string, string> = {
   noCabinets: "No cabinets yet",
@@ -1060,6 +1061,37 @@ function ColumnEditor({
               >
                 {AVAILABLE_DRAWER_DEPTHS.map((cm) => <option key={cm} value={cm}>{cm * 10}mm</option>)}
               </select>
+              {/* slide HARDWARE brand → model for THIS drawer. Empty = the project
+                  default profile from Settings → Drawer hardware. */}
+              {(() => {
+                const prof = d.profileSnapshot?.id === d.profileId && d.profileSnapshot ? d.profileSnapshot : resolveDrawerProfile(d.profileId, settings);
+                const pat = prof.holePatterns[String(Math.round(d.slideDepthCm))];
+                const opts = selectableDrawerProfiles(settings.drawerProfiles ?? []);
+                if (d.profileId && !opts.some((p) => p.id === d.profileId)) opts.push(prof);
+                const missing = !!d.profileId && (!pat || !pat.length);
+                return (
+                  <select
+                    className={`inp !w-[170px] !py-1 !px-1.5 text-[11px] ${missing ? "!border-amber-400/60" : ""}`}
+                    value={d.profileId ?? ""}
+                    onChange={(e) =>
+                      patchDrawer(r.id, col.id, d.id, assignDrawerProfile(e.target.value, settings))
+                    }
+                    title={
+                      `${prof.brand} ${prof.model}${prof.verified ? "" : " (UNVERIFIED)"}\n` +
+                      `Hole X for ${Math.round(d.slideDepthCm * 10)}mm: ${pat?.length ? pat.join(", ") : "no pattern — falls back to Settings → Drilling"}\n` +
+                      (prof.source ? `Source: ${prof.source}\n` : "") +
+                      (prof.notes ?? "")
+                    }
+                  >
+                    <option value="">Legacy · Settings drilling table</option>
+                    {opts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.brand} · {p.model}{p.verified ? "" : " ⚠"}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })()}
               {cab.isKitchen && <Chip tone="green">{d.slideDepthCm * 10}mm</Chip>}
               {/* per-drawer slide-hole X override (mm from the front edge,
                   comma-separated) — empty = follow the slide-depth pattern */}

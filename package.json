@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "npx esbuild tests/geometry.smoke.test.ts --bundle --platform=node --format=cjs --outfile=.tmp/smoke.cjs --log-level=warning && node .tmp/smoke.cjs"
+    "test": "npm run test:geometry && npm run test:panels && npm run test:hardware",
+    "test:geometry": "esbuild tests/geometry.smoke.test.ts --bundle --platform=node --format=cjs --outfile=.tmp/smoke.cjs --log-level=warning && node .tmp/smoke.cjs",
+    "test:panels": "esbuild tests/panelPack.regression.test.ts --bundle --platform=node --format=cjs --outfile=.tmp/panels.cjs --log-level=warning && node .tmp/panels.cjs",
+    "test:hardware": "esbuild tests/drawerHardware.regression.test.ts --bundle --platform=node --format=cjs --outfile=.tmp/hardware.cjs --log-level=warning && node .tmp/hardware.cjs"
   },
   "dependencies": {
     "@types/three": "^0.185.4",

@@ -22,6 +22,7 @@ import { DEFAULT_DIMS, DEFAULT_PLY_ID, duplicateCabinet, makeCabinet, nextCopyNa
 import { generateCabinetParts, validateCabinet } from "../lib/model";
 import { Btn, Chip, Empty, Field, Num, Stat } from "../components/ui";
 import { PackDialog } from "../components/PackDialog";
+import { PanelPackDialog } from "../components/PanelPackDialog";
 
 const STATUSES: { v: ProjectStatus; l: string }[] = [
   { v: "draft", l: "Draft" },
@@ -95,6 +96,7 @@ export function ProjectTab({
   const [newCust, setNewCust] = useState("");
   const [search, setSearch] = useState("");
   const [packOpen, setPackOpen] = useState(false);
+  const [panelPackOpen, setPanelPackOpen] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
 
@@ -145,6 +147,13 @@ export function ProjectTab({
       onClose={() => setPackOpen(false)}
       startIndex={cabinets.length}
       onAdd={(cabs) => cabs.forEach(addCabinet)}
+    />
+    <PanelPackDialog
+      open={panelPackOpen}
+      onClose={() => setPanelPackOpen(false)}
+      settings={settings}
+      startIndex={panels.length}
+      onAdd={(added) => setPanels?.((ps) => [...ps, ...added])}
     />
     <div className="grid gap-5 xl:grid-cols-[380px_1fr] anim-rise">
       {/* ============ left: add + project ============ */}
@@ -229,18 +238,27 @@ export function ProjectTab({
         <div className="card p-4">
           <div className="flex items-center justify-between">
             <span className="card-h text-[14px]"><Layers size={15} className="text-amber-400" /> Panels</span>
-            <Btn
-              size="sm"
-              onClick={() =>
-                setPanels?.((ps) => [
-                  ...ps,
-                  { id: uid(), name: `Panel-${String(ps.length + 1).padStart(2, "0")}`, w: 400, h: 300, thk: 0, material: "mdf", finish: "oak", grain: true, layout: null },
-                ])
-              }
-              title="Add a raw panel (not inside any cabinet) — appears in cut list, nesting, DXF and BOM"
-            >
-              <Plus size={12} /> Add panel
-            </Btn>
+            <div className="flex items-center gap-2">
+              <Btn
+                size="sm"
+                onClick={() =>
+                  setPanels?.((ps) => [
+                    ...ps,
+                    { id: uid(), name: `Panel-${String(ps.length + 1).padStart(2, "0")}`, w: 400, h: 300, thk: 0, material: "mdf", finish: "oak", grain: true, layout: null },
+                  ])
+                }
+                title="Add a raw panel (not inside any cabinet) — appears in cut list, nesting, DXF and BOM"
+              >
+                <Plus size={12} /> Add panel
+              </Btn>
+              <Btn
+                size="sm"
+                onClick={() => setPanelPackOpen(true)}
+                title="Enter a whole pack of panels at once in a table — sizes, materials and quantities"
+              >
+                <Layers size={12} /> Add pack
+              </Btn>
+            </div>
           </div>
           {panels.length === 0 ? (
             <p className="hint mt-2">

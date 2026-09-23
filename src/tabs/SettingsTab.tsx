@@ -6,6 +6,7 @@ import { Btn, Field, Num } from "../components/ui";
 import { storageInfo, listBackups, loadRaw, saveRaw, safeParse } from "../lib/storage";
 import { userStorageKey } from "../lib/users";
 import { UserSelectModal } from "../components/UserSelectModal";
+import { DrawerHardwareCard } from "../components/DrawerHardwareCard";
 
 const MATERIALS: { color: keyof Settings; opacity: keyof Settings; label: string }[] = [
   { color: "colorPlywood", opacity: "opacityPlywood", label: "Plywood / carcass" },
@@ -376,6 +377,9 @@ export function SettingsTab({
           </Field>
         </div>
       </div>
+
+      {/* ---- drawer slide hardware profiles (DOMICILE + any brand/model) ---- */}
+      <DrawerHardwareCard settings={settings} setSettings={setSettings} />
 
       {/* ---- hanging rail heights (suits / dresses) ---- */}
       <div className="card p-5">

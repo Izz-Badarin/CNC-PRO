@@ -32709,6 +32709,8 @@ function layout3DCabs(cabs, followLayout, spacing = 0) {
 var uid = () => Math.random().toString(36).slice(2, 10);
 var DEFAULT_PLY_ID = "ply-default";
 var DEFAULT_PLY_COLOR = "#b78a58";
+var DOMICILE_PROFILE_ID = "domicile-standard";
+var DEFAULT_DRAWER_PROFILE_ID = DOMICILE_PROFILE_ID;
 var STOCK_PLY_NAME = "Default Polyboard";
 var PLY_WHITE = "#f2f1ed";
 var defaultPlyMaterials = () => [
@@ -32738,6 +32740,7 @@ var partMatName = (S2, p) => {
   if (p.material === "glass") return "Glass (ref)";
   return p.material;
 };
+var AVAILABLE_DRAWER_DEPTHS = [25, 30, 35, 40, 45, 50];
 var DEFAULT_SLIDE_HOLE_PATTERNS = {
   "25": [39, 71, 125, 217],
   "30": [39, 71, 150, 267],
@@ -32763,6 +32766,13 @@ function migrateSettings(raw) {
     base.slideHolePatterns = Object.fromEntries(AVAILABLE_DRAWER_DEPTHS.map((k) => [String(k), patArr.map(Number)]));
   }
   base.slideHolePatterns = normalizeSlidePatterns(base.slideHolePatterns);
+  base.drawerProfiles = normalizeDrawerProfiles(raw?.drawerProfiles ?? [{
+    ...domicileProfile(),
+    holePatterns: Object.fromEntries(AVAILABLE_DRAWER_DEPTHS.map((cm) => [String(cm), [...base.slideHolePatterns[String(cm)]]]))
+  }]);
+  if (!base.drawerProfiles.some((p) => p.id === base.defaultDrawerProfileId && !p.archived)) {
+    base.defaultDrawerProfileId = DOMICILE_PROFILE_ID;
+  }
   base.sheetW = 2440;
   base.sheetH = 1220;
   if (base.mdfSheet !== "3050x1220" && base.mdfSheet !== "2440x1220") base.mdfSheet = "auto";
@@ -32873,6 +32883,9 @@ var DEFAULT_SETTINGS = {
   drawerBoxBackDeduct: 49,
   drawerBoxHiddenExtra: 50,
   drawerBoxDepthFix: 7,
+  // drawer slide HARDWARE profiles — DOMICILE ships built in (unverified/local)
+  drawerProfiles: defaultDrawerProfiles(),
+  defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
   // BOM waste / loss allowance — every net BOM qty gets an "order" qty on top
   bomWastePct: 10
 };
@@ -32897,7 +32910,6 @@ function bomWasteItem(item) {
 function bomOrderQty(net, unit, item, pct) {
   return bomWasteItem(item) ? applyWaste(net, unit, pct) : net;
 }
-var AVAILABLE_DRAWER_DEPTHS = [25, 30, 35, 40, 45, 50];
 var DRAWER_HOLE_PATTERNS = {
   25: [39, 71, 125, 217],
   30: [39, 71, 150, 267],
@@ -32923,6 +32935,73 @@ var KITCHEN_SLIDE_CM = 50;
 var KITCHEN_SLIDE_PATTERN = [38, 61, 261.5, 294.5];
 var KITCHEN_FIRST_HOLE_Y = 75;
 var KITCHEN_LAST_DRAWER_OFFSET = 55;
+function domicileProfile() {
+  return {
+    id: DOMICILE_PROFILE_ID,
+    brand: "DOMICILE",
+    model: "DOMICILE Local Ball-Bearing",
+    lengthsCm: [...AVAILABLE_DRAWER_DEPTHS],
+    holePatterns: Object.fromEntries(
+      AVAILABLE_DRAWER_DEPTHS.map((d) => [String(d), [...DEFAULT_SLIDE_HOLE_PATTERNS[String(d)] ?? getDrawerHolePattern(d)]])
+    ),
+    verified: false,
+    notes: "Local brand baseline \u2014 numbers come from the project per-depth table, NOT a manufacturer drawing. Measure the slide you actually buy, correct the patterns, then tick Verified and record the source."
+  };
+}
+function defaultDrawerProfiles() {
+  return [domicileProfile()];
+}
+var posInt = (v) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+function migrateDrawerProfile(p, fallbackId) {
+  const lengths = Array.from(new Set((Array.isArray(p?.lengthsCm) ? p.lengthsCm : []).map(posInt).filter((n) => n > 0))).sort((a, b) => a - b);
+  const raw = p?.holePatterns && typeof p.holePatterns === "object" ? p.holePatterns : {};
+  const holePatterns = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = posInt(k);
+    const arr = Array.isArray(v) ? v.map(Number).filter((n) => Number.isFinite(n) && n > 0) : [];
+    if (key > 0 && arr.length) holePatterns[String(key)] = arr;
+  }
+  const back = Number(p?.boxBackDeduct);
+  const depthFix = Number(p?.boxDepthFix);
+  return {
+    id: typeof p?.id === "string" && p.id.trim() ? p.id : fallbackId ?? uid(),
+    brand: String(p?.brand ?? "").trim() || "DOMICILE",
+    model: String(p?.model ?? "").trim() || "Unnamed slide",
+    lengthsCm: lengths.length ? lengths : [...AVAILABLE_DRAWER_DEPTHS],
+    holePatterns,
+    verified: p?.verified === true,
+    source: String(p?.source ?? "").trim() || void 0,
+    boxBackDeduct: p?.boxBackDeduct != null && Number.isFinite(back) && back >= 0 ? back : void 0,
+    boxDepthFix: p?.boxDepthFix != null && Number.isFinite(depthFix) && depthFix >= 0 ? depthFix : void 0,
+    notes: String(p?.notes ?? "").trim() || void 0,
+    archived: p?.archived === true
+  };
+}
+function normalizeDrawerProfiles(list) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const p = migrateDrawerProfile(raw);
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    out.push(p);
+  }
+  if (!out.some((p) => p.id === DOMICILE_PROFILE_ID)) out.unshift(domicileProfile());
+  return out;
+}
+function resolveDrawerProfile(id, S2) {
+  const list = normalizeDrawerProfiles(S2?.drawerProfiles);
+  return list.find((p) => p.id === id) ?? list.find((p) => p.id === S2?.defaultDrawerProfileId) ?? list.find((p) => p.id === DOMICILE_PROFILE_ID) ?? list[0];
+}
+function profileSignature(p) {
+  if (!p) return "";
+  const lens = [...p.lengthsCm].sort((a, b) => a - b);
+  const pats = lens.map((l) => `${l}:${(p.holePatterns[String(l)] ?? []).join(",")}`);
+  return `b${p.boxBackDeduct ?? "-"}|d${p.boxDepthFix ?? "-"}|${pats.join("|")}`;
+}
 var DOOR_GAP_BETWEEN_DOUBLE = 3;
 var doorHingeCount = (doorH) => doorH < 900 ? 2 : doorH < 1800 ? 3 : doorH < 2400 ? 4 : doorH < 3e3 ? 5 : 6;
 var mkColumn = (p) => ({
@@ -33766,13 +33845,20 @@ function columnFaceX(lay, S2) {
   const T = S2.bodyThk;
   return T + lay.x - (lay.first ? T : T / 2);
 }
+function drawerProfileOf(dr, S2) {
+  if (dr.profileId && dr.profileSnapshot?.id === dr.profileId) return dr.profileSnapshot;
+  return resolveDrawerProfile(dr.profileId, S2);
+}
 function drawerBoxDims(faceW, drawer, S2) {
   const slideMm = drawer.slideDepthCm * 10;
-  const boxW = Math.max(100, faceW - S2.bodyThk - S2.drawerBoxBackDeduct - (drawer.hidden ? S2.drawerBoxHiddenExtra : 0));
-  const boxD = slideMm - S2.drawerBoxDepthFix;
+  const prof = drawerProfileOf(drawer, S2);
+  const backDeduct = (drawer.profileId ? prof.boxBackDeduct : void 0) ?? S2.drawerBoxBackDeduct;
+  const depthFix = (drawer.profileId ? prof.boxDepthFix : void 0) ?? S2.drawerBoxDepthFix;
+  const boxW = Math.max(100, faceW - S2.bodyThk - backDeduct - (drawer.hidden ? S2.drawerBoxHiddenExtra : 0));
+  const boxD = Math.max(50, slideMm - depthFix);
   const sideH = Math.max(60, drawer.frontHeight - 50);
   const fbH = Math.max(40, sideH - 25);
-  return { slideMm, boxW, boxD, sideH, fbH };
+  return { slideMm, boxW, boxD, sideH, fbH, backDeduct, profile: prof };
 }
 function drawerHoleHeights(drawers, S2) {
   const yStart = S2.drawerHoleYStart ?? FIRST_DRAWER_HOLE_HEIGHT;
@@ -33812,9 +33898,13 @@ function drawerBank(col, rowH, S2) {
   return { y, h };
 }
 function resolveSlidePatternX(dr, isKitchen, S2) {
-  const pats = normalizeSlidePatterns(S2.slideHolePatterns);
-  const dCm = Math.round(dr.slideDepthCm);
   if (dr.holePatternX && dr.holePatternX.length) return dr.holePatternX;
+  const dCm = Math.round(dr.slideDepthCm);
+  if (dr.profileId) {
+    const pat = drawerProfileOf(dr, S2).holePatterns[String(dCm)];
+    if (pat && pat.length) return pat;
+  }
+  const pats = normalizeSlidePatterns(S2.slideHolePatterns);
   if (isKitchen && dCm === KITCHEN_SLIDE_CM) return pats["kitchen"] ?? KITCHEN_SLIDE_PATTERN;
   return pats[String(dCm)] ?? getDrawerHolePattern(dCm);
 }
@@ -34477,7 +34567,7 @@ function railShelfYs(col, S2, rowH) {
 }
 var clamp2 = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 function genStandardDrawer(S2, mk, dr, faceW, tag, i, cabOuterW, sectionW, cab) {
-  const { boxD, sideH, fbH, slideMm } = drawerBoxDims(faceW, dr, S2);
+  const { boxD, sideH, fbH, slideMm, backDeduct } = drawerBoxDims(faceW, dr, S2);
   const dt = S2.drawerThk;
   const label = dr.hidden ? "Hidden drawer" : "Drawer";
   const secW = sectionW ?? faceW;
@@ -34521,14 +34611,14 @@ function genStandardDrawer(S2, mk, dr, faceW, tag, i, cabOuterW, sectionW, cab) 
   });
   const gy = S2.grooveFromBottom;
   side.grooves.push({ x1: gInset, y1: gy, x2: gInset + grooveLen, y2: gy + S2.grooveWidth, width: S2.grooveWidth });
-  const fbW = Math.max(60, outerW - S2.drawerBoxFrontDeduct - S2.drawerBoxBackDeduct - (dr.hidden ? S2.drawerBoxHiddenExtra : 0));
+  const fbW = Math.max(60, outerW - S2.drawerBoxFrontDeduct - backDeduct - (dr.hidden ? S2.drawerBoxHiddenExtra : 0));
   const back = mk({
     name: `${label} box back${tag} #${i + 1}`,
     w: fbW,
     h: fbH,
     material: "plywood",
     thickness: dt,
-    note: `outer width \u2212 ${S2.drawerBoxFrontDeduct} \u2212 ${S2.drawerBoxBackDeduct}${dr.hidden ? ` \u2212 ${S2.drawerBoxHiddenExtra} (hidden)` : ""}`
+    note: `outer width \u2212 ${S2.drawerBoxFrontDeduct} \u2212 ${backDeduct}${dr.hidden ? ` \u2212 ${S2.drawerBoxHiddenExtra} (hidden)` : ""}`
   });
   back.holes.push({ x: 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
   back.holes.push({ x: fbW - 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
@@ -35024,8 +35114,22 @@ function validateCabinet(c, S2) {
       if (columnHasDrawers(col)) {
         const fh = col.drawers.reduce((a, d) => a + d.frontHeight, 0);
         if (Math.abs(fh - r3.h) > 20) out.push({ level: "warn", msg: `${label}: drawer fronts \u03A3${Math.round(fh)}mm vs row ${Math.round(r3.h)}mm` });
-        col.drawers.forEach((d) => {
+        col.drawers.forEach((d, di) => {
           if (d.slideDepthCm * 10 > c.depth) out.push({ level: "warn", msg: `${label}: ${d.slideDepthCm * 10}mm slide deeper than cabinet (${c.depth}mm)` });
+          if (d.profileId) {
+            const prof = drawerProfileOf(d, S2);
+            const pat = prof.holePatterns[String(Math.round(d.slideDepthCm))];
+            if (!pat || !pat.length) {
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} \u2014 ${prof.brand} ${prof.model} has no hole pattern for ${Math.round(d.slideDepthCm * 10)}mm, falling back to Settings \u2192 Drilling` });
+            }
+            if (!prof.verified) {
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} uses UNVERIFIED profile "${prof.brand} ${prof.model}" \u2014 verify against the manufacturer drawing` });
+            }
+            const live = S2.drawerProfiles?.find((p) => p.id === d.profileId);
+            if (d.pinnedProfileSig && live && d.pinnedProfileSig !== profileSignature(live)) {
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} \u2014 library profile "${prof.brand} ${prof.model}" was edited. ${d.profileSnapshot ? "This drawer keeps its saved hardware geometry." : "This older assignment has no snapshot; re-check its geometry."} Re-select hardware only to adopt the new configuration.` });
+            }
+          }
         });
         {
           const Dv = carcassDepth(c, S2);
@@ -35332,9 +35436,10 @@ function offsetEntities(fragment2, dx, dy) {
 }
 
 // src/tabs/View2DTab.tsx
-var import_react2 = __toESM(require_react(), 1);
+var import_react3 = __toESM(require_react(), 1);
 
 // src/components/ui.tsx
+var import_react = __toESM(require_react(), 1);
 var import_jsx_runtime = __toESM(require_jsx_runtime(), 1);
 
 // src/lib/layout2d.ts
@@ -35898,7 +36003,7 @@ async function readProjectFile(file) {
 }
 
 // src/lib/useDebounced.ts
-var import_react = __toESM(require_react(), 1);
+var import_react2 = __toESM(require_react(), 1);
 
 // src/tabs/View2DTab.tsx
 var import_jsx_runtime2 = __toESM(require_jsx_runtime(), 1);
@@ -38165,6 +38270,8 @@ var DEFAULT_SETTINGS_FALLBACK = {
   drawerBoxBackDeduct: 49,
   drawerBoxHiddenExtra: 50,
   drawerBoxDepthFix: 7,
+  drawerProfiles: defaultDrawerProfiles(),
+  defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
   bomWastePct: 10
 };
 var clampOp = (v) => Math.min(1, Math.max(0.05, v ?? 1));

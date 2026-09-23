@@ -30,9 +30,62 @@ export interface DrawerSpec {
    * Custom slide-hole X pattern (mm from the FRONT edge of the side panel) for
    * THIS drawer only — for different slide hardware that drills differently at
    * the same nominal slide depth. Leave undefined to follow the per-depth
-   * pattern from Settings → Drilling.
+   * pattern from Settings → Drilling (or the selected hardware profile).
    */
   holePatternX?: number[];
+  /**
+   * Drawer-slide HARDWARE profile id (Settings → Drawer hardware). When set, the
+   * profile supplies the slide-hole X pattern for this drawer's length and its
+   * drawer-box deductions. Leave undefined to use the project default profile.
+   */
+  profileId?: string;
+  /** Profile id this drawer was built with — kept with the project so re-pointing
+   *  a drawer at other hardware stays visible instead of happening silently. */
+  pinnedProfileId?: string;
+  /**
+   * Content signature of the profile at the moment this drawer was pointed at it
+   * (`profileSignature`). If the library entry is edited afterwards the signature
+   * stops matching and validation WARNS — the numbers in use are then no longer
+   * the ones the drawer was built with.
+   */
+  pinnedProfileSig?: string;
+  /** Detached manufacturing snapshot; library edits cannot change assigned hardware. */
+  profileSnapshot?: DrawerSlideProfile;
+}
+
+/**
+ * A drawer-slide HARDWARE profile — one brand + model of slide, with the hole
+ * pattern for every length that model is offered in.
+ *
+ * `verified` is deliberately explicit: a profile is only `true` when its numbers
+ * came from the manufacturer's own technical documentation (the `source` field
+ * then records where). Local / reseller slides stay `false` until measured.
+ */
+export interface DrawerSlideProfile {
+  id: string;
+  /** manufacturer or local brand — e.g. "DOMICILE" */
+  brand: string;
+  /** model / series name — e.g. "DOMICILE Local Ball-Bearing" */
+  model: string;
+  /** slide lengths this profile is offered in, cm (e.g. [25, 30, 35, 40, 45, 50]) */
+  lengthsCm: number[];
+  /**
+   * Slide-hole X positions (mm from the FRONT edge of the side panel) keyed by
+   * slide length in cm. A missing key falls back to the project per-depth table.
+   */
+  holePatterns: Record<string, number[]>;
+  /** true only when the numbers come from official manufacturer documentation */
+  verified: boolean;
+  /** document reference when verified — URL, manual title + page/revision */
+  source?: string;
+  /** optional per-profile drawer-box overrides (mm) — undefined = Settings value */
+  boxBackDeduct?: number;
+  /** drawer box depth = slide length − this (mm) — undefined = Settings value */
+  boxDepthFix?: number;
+  /** free-text engineering note shown in the profile editor */
+  notes?: string;
+  /** archived profiles stay on cabinets already using them but leave the pickers */
+  archived?: boolean;
 }
 
 export type DoorType = "single" | "double" | "sliding";
@@ -459,6 +512,11 @@ export interface Settings {
   drawerBoxHiddenExtra: number;
   /** drawer box depth = slide length − this offset */
   drawerBoxDepthFix: number;
+  /* ---- drawer slide HARDWARE profiles (local brands + documented models) ---- */
+  /** every slide profile available in this project (DOMICILE ships built in) */
+  drawerProfiles: DrawerSlideProfile[];
+  /** profile used by drawers with no explicit `profileId` */
+  defaultDrawerProfileId: string;
   /* ---- BOM waste / loss allowance ---- */
   /** waste % added on the "Order" qty — applied ONLY to edge banding, shelf pins and universal hinges; every other BOM line is ordered at exact net */
   bomWastePct: number;

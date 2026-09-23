@@ -1,4 +1,4 @@
-import type { Banding, Cabinet, CabinetType, ColumnSpec, CoverPanel, DoorSpec, MdfFinish, PanelItem, Part, RowSpec, Settings } from "../types";
+import type { Banding, Cabinet, CabinetType, ColumnSpec, CoverPanel, DrawerSlideProfile, DoorSpec, MdfFinish, PanelItem, Part, RowSpec, Settings } from "../types";
 import {
   DOOR_GAP_BETWEEN_DOUBLE,
   DRAWER_HEIGHT_INCREMENT,
@@ -16,6 +16,8 @@ import {
   normalizeSlidePatterns,
   plyMaterialById,
   plyMaterialOf,
+  profileSignature,
+  resolveDrawerProfile,
   shelfGap,
 } from "./defaults";
 export { doorHingeCount } from "./defaults";
@@ -267,13 +269,31 @@ export function columnFaceX(lay: ColLayout, S: Settings): number {
 
 /* ================= drawer math ================= */
 
-export function drawerBoxDims(faceW: number, drawer: { frontHeight: number; hidden: boolean; slideDepthCm: number }, S: Settings) {
+/** the slide profile a drawer uses (explicit profileId → project default → DOMICILE) */
+export function drawerProfileOf(
+  dr: { profileId?: string; profileSnapshot?: DrawerSlideProfile },
+  S: Settings,
+): DrawerSlideProfile {
+  if (dr.profileId && dr.profileSnapshot?.id === dr.profileId) return dr.profileSnapshot;
+  return resolveDrawerProfile(dr.profileId, S);
+}
+
+export function drawerBoxDims(
+  faceW: number,
+  drawer: { frontHeight: number; hidden: boolean; slideDepthCm: number; profileId?: string; profileSnapshot?: DrawerSlideProfile },
+  S: Settings,
+) {
   const slideMm = drawer.slideDepthCm * 10;
-  const boxW = Math.max(100, faceW - S.bodyThk - S.drawerBoxBackDeduct - (drawer.hidden ? S.drawerBoxHiddenExtra : 0));
-  const boxD = slideMm - S.drawerBoxDepthFix;
+  // hardware profile may override the project-wide box deductions (different
+  // slide brands have different box widths / nose depths)
+  const prof = drawerProfileOf(drawer, S);
+  const backDeduct = (drawer.profileId ? prof.boxBackDeduct : undefined) ?? S.drawerBoxBackDeduct;
+  const depthFix = (drawer.profileId ? prof.boxDepthFix : undefined) ?? S.drawerBoxDepthFix;
+  const boxW = Math.max(100, faceW - S.bodyThk - backDeduct - (drawer.hidden ? S.drawerBoxHiddenExtra : 0));
+  const boxD = Math.max(50, slideMm - depthFix);
   const sideH = Math.max(60, drawer.frontHeight - 50);
   const fbH = Math.max(40, sideH - 25);
-  return { slideMm, boxW, boxD, sideH, fbH };
+  return { slideMm, boxW, boxD, sideH, fbH, backDeduct, profile: prof };
 }
 
 export function drawerHoleHeights(drawers: { frontHeight: number }[], S: Settings): number[] {
@@ -332,18 +352,26 @@ export function drawerBank(col: ColumnSpec, rowH: number, S: Settings): { y: num
 
 /**
  * ONE slide-hole X resolver used by every drilling path AND validation —
- * precedence: per-drawer override (DrawerSpec.holePatternX) → kitchen drawer
- * at the kitchen-native slide depth (50cm, dedicated pattern) → per-depth
- * Settings → Drilling table → geometric fallback.
+ * precedence: per-drawer override (DrawerSpec.holePatternX) → explicitly selected
+ * hardware profile's pattern for this length → kitchen drawer at the kitchen-native
+ * slide depth (50cm, dedicated pattern) → per-depth Settings → Drilling table →
+ * geometric fallback.
+ *
+ * A profile only wins when the drawer EXPLICITLY names one (`profileId`), so
+ * drawers that never picked hardware keep drilling exactly as before.
  */
 export function resolveSlidePatternX(
-  dr: { slideDepthCm: number; holePatternX?: number[] },
+  dr: { slideDepthCm: number; holePatternX?: number[]; profileId?: string; profileSnapshot?: DrawerSlideProfile },
   isKitchen: boolean,
   S: Settings,
 ): number[] {
-  const pats = normalizeSlidePatterns(S.slideHolePatterns);
-  const dCm = Math.round(dr.slideDepthCm);
   if (dr.holePatternX && dr.holePatternX.length) return dr.holePatternX;
+  const dCm = Math.round(dr.slideDepthCm);
+  if (dr.profileId) {
+    const pat = drawerProfileOf(dr, S).holePatterns[String(dCm)];
+    if (pat && pat.length) return pat;
+  }
+  const pats = normalizeSlidePatterns(S.slideHolePatterns);
   if (isKitchen && dCm === KITCHEN_SLIDE_CM) return pats["kitchen"] ?? KITCHEN_SLIDE_PATTERN;
   return pats[String(dCm)] ?? getDrawerHolePattern(dCm);
 }
@@ -1247,7 +1275,7 @@ function genStandardDrawer(
   sectionW?: number,
   cab?: Cabinet,
 ) {
-  const { boxD, sideH, fbH, slideMm } = drawerBoxDims(faceW, dr, S);
+  const { boxD, sideH, fbH, slideMm, backDeduct } = drawerBoxDims(faceW, dr, S);
   const dt = S.drawerThk;
   const label = dr.hidden ? "Hidden drawer" : "Drawer";
   const secW = sectionW ?? faceW;
@@ -1302,14 +1330,14 @@ function genStandardDrawer(
   side.grooves.push({ x1: gInset, y1: gy, x2: gInset + grooveLen, y2: gy + S.grooveWidth, width: S.grooveWidth });
 
   // plywood box front/back = cabinet OUTER width − 33 − 49 (− 50 more when hidden)
-  const fbW = Math.max(60, outerW - S.drawerBoxFrontDeduct - S.drawerBoxBackDeduct - (dr.hidden ? S.drawerBoxHiddenExtra : 0));
+  const fbW = Math.max(60, outerW - S.drawerBoxFrontDeduct - backDeduct - (dr.hidden ? S.drawerBoxHiddenExtra : 0));
   const back = mk({
     name: `${label} box back${tag} #${i + 1}`,
     w: fbW,
     h: fbH,
     material: "plywood",
     thickness: dt,
-    note: `outer width − ${S.drawerBoxFrontDeduct} − ${S.drawerBoxBackDeduct}${dr.hidden ? ` − ${S.drawerBoxHiddenExtra} (hidden)` : ""}`,
+    note: `outer width − ${S.drawerBoxFrontDeduct} − ${backDeduct}${dr.hidden ? ` − ${S.drawerBoxHiddenExtra} (hidden)` : ""}`,
   });
   // 6mm corner connector holes
   back.holes.push({ x: 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
@@ -2018,8 +2046,25 @@ export function validateCabinet(c: Cabinet, S: Settings): { level: "err" | "warn
       if (columnHasDrawers(col)) {
         const fh = col.drawers.reduce((a, d) => a + d.frontHeight, 0);
         if (Math.abs(fh - r.h) > 20) out.push({ level: "warn", msg: `${label}: drawer fronts Σ${Math.round(fh)}mm vs row ${Math.round(r.h)}mm` });
-        col.drawers.forEach((d) => {
+        col.drawers.forEach((d, di) => {
           if (d.slideDepthCm * 10 > c.depth) out.push({ level: "warn", msg: `${label}: ${d.slideDepthCm * 10}mm slide deeper than cabinet (${c.depth}mm)` });
+          // hardware profile checks — an explicitly selected profile must cover
+          // this length, and unverified (local) numbers are called out
+          if (d.profileId) {
+            const prof = drawerProfileOf(d, S);
+            const pat = prof.holePatterns[String(Math.round(d.slideDepthCm))];
+            if (!pat || !pat.length) {
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} — ${prof.brand} ${prof.model} has no hole pattern for ${Math.round(d.slideDepthCm * 10)}mm, falling back to Settings → Drilling` });
+            }
+            if (!prof.verified) {
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} uses UNVERIFIED profile "${prof.brand} ${prof.model}" — verify against the manufacturer drawing` });
+            }
+            // Compare with the library, not the frozen snapshot used for manufacturing.
+            const live = S.drawerProfiles?.find((p) => p.id === d.profileId);
+            if (d.pinnedProfileSig && live && d.pinnedProfileSig !== profileSignature(live)) {
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} — library profile "${prof.brand} ${prof.model}" was edited. ${d.profileSnapshot ? "This drawer keeps its saved hardware geometry." : "This older assignment has no snapshot; re-check its geometry."} Re-select hardware only to adopt the new configuration.` });
+            }
+          }
         });
         // slide-hole sanity — resolved with the SAME resolver as the drilling;
         // holes that would miss the panel or fall outside the row must be
