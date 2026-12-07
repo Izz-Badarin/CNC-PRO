@@ -1,4 +1,4 @@
-import type { Banding, Cabinet, CabinetType, ColumnSpec, CoverPanel, DrawerSlideProfile, DoorSpec, MdfFinish, PanelItem, Part, RowSpec, Settings } from "../types";
+import type { Banding, Cabinet, CabinetType, ColumnSpec, CoverPanel, CutoutGeometry, DrawerLengthParameters, DrawerSlideProfile, DrawerSpec, DoorSpec, MdfFinish, PanelItem, Part, RowSpec, Settings } from "../types";
 import {
   DOOR_GAP_BETWEEN_DOUBLE,
   DRAWER_HEIGHT_INCREMENT,
@@ -18,6 +18,7 @@ import {
   plyMaterialOf,
   profileSignature,
   resolveDrawerProfile,
+  validateDrawerProfile,
   shelfGap,
 } from "./defaults";
 export { doorHingeCount } from "./defaults";
@@ -27,6 +28,8 @@ export type SkipNestOverrides = Record<string, boolean>;
 
 /** nest-only size overrides from the cut list: canonicalPartId -> sheet Length/Width (persisted per user) */
 export type SizeOverrides = Record<string, { w: number; h: number }>;
+/** cut-list line number and quantity overrides keyed by canonical part id */
+export type CutListOverrides = Record<string, { number?: number | null; qty?: number }>;
 
 export const hasKick = (c: Cabinet | CabinetType, S?: Settings): boolean => {
   if (typeof c === "string") return TYPE_META[c].kick;
@@ -83,7 +86,7 @@ export const bandLengthMm = (p: Part) =>
 
 /** stable per-part key used for grain-lock overrides in the cut list */
 export function partId(p: Part): string {
-  return `${p.cabId}|${p.name}|${Math.round(p.w * 10)}x${Math.round(p.h * 10)}|${p.material}|${p.thickness}`;
+  return `${p.cabId}|${p.name}|${Math.round(p.w * 10)}x${Math.round(p.h * 10)}|${p.material}|${p.thickness}|${cutoutSignature(p)}`;
 }
 
 /**
@@ -95,7 +98,7 @@ export function partId(p: Part): string {
 export function canonicalPartId(p: Part): string {
   const a = Math.round(Math.min(p.w, p.h) * 10);
   const b = Math.round(Math.max(p.w, p.h) * 10);
-  return `${p.cabId}|${p.name}|${a}x${b}|${p.material}|${p.thickness}|h${p.holes.length}g${p.grooves.length}`;
+  return `${p.cabId}|${p.name}|${a}x${b}|${p.material}|${p.thickness}|h${p.holes.length}g${p.grooves.length}|${cutoutSignature(p)}`;
 }
 
 /**
@@ -269,64 +272,95 @@ export function columnFaceX(lay: ColLayout, S: Settings): number {
 
 /* ================= drawer math ================= */
 
-/** the slide profile a drawer uses (explicit profileId → project default → DOMICILE) */
+/** Use the live assigned profile; a saved snapshot is only a fallback if it was removed. */
 export function drawerProfileOf(
   dr: { profileId?: string; profileSnapshot?: DrawerSlideProfile },
   S: Settings,
 ): DrawerSlideProfile {
-  if (dr.profileId && dr.profileSnapshot?.id === dr.profileId) return dr.profileSnapshot;
+  if (dr.profileId) {
+    const liveProfile = S.drawerProfiles?.find((profile) => profile.id === dr.profileId);
+    if (liveProfile) return liveProfile;
+    if (dr.profileSnapshot?.id === dr.profileId) return dr.profileSnapshot;
+  }
   return resolveDrawerProfile(dr.profileId, S);
+}
+
+export function drawerSettingsFor(
+  drawer: { slideDepthCm: number; profileId?: string; profileSnapshot?: DrawerSlideProfile },
+  S: Settings,
+  isKitchen = false,
+): Settings {
+  const profile = drawerProfileOf(drawer, S);
+  const length = Math.round(drawer.slideDepthCm);
+  const sharedKitchenLength = isKitchen && (length === 45 || length === 50);
+  const key = String(sharedKitchenLength ? 50 : length);
+  const params: DrawerLengthParameters = sharedKitchenLength
+    ? { ...profile.parametersByLength?.["45"], ...profile.parametersByLength?.["50"] }
+    : profile.parametersByLength?.[key] ?? {};
+  const pattern = drawer.profileId ? params.holePatternX : undefined;
+  return {
+    ...S,
+    ...params,
+    drawerBoxBackDeduct: params.drawerBoxBackDeduct ?? profile.boxBackDeductByLength?.[key] ?? profile.boxBackDeduct ?? S.drawerBoxBackDeduct,
+    drawerBoxDepthFix: params.drawerBoxDepthFix ?? profile.boxDepthFixByLength?.[key] ?? profile.boxDepthFix ?? S.drawerBoxDepthFix,
+    slideHolePatterns: pattern ? { ...S.slideHolePatterns, [key]: pattern } : S.slideHolePatterns,
+  };
 }
 
 export function drawerBoxDims(
   faceW: number,
-  drawer: { frontHeight: number; hidden: boolean; slideDepthCm: number; profileId?: string; profileSnapshot?: DrawerSlideProfile },
+  drawer: { frontHeight: number; hidden: boolean; slideDepthCm: number; profileId?: string; profileSnapshot?: DrawerSlideProfile; boxBackDeductOverride?: number; boxDepthFixOverride?: number },
   S: Settings,
 ) {
+  const drawerSettings = drawerSettingsFor(drawer, S);
   const slideMm = drawer.slideDepthCm * 10;
   // hardware profile may override the project-wide box deductions (different
   // slide brands have different box widths / nose depths)
   const prof = drawerProfileOf(drawer, S);
-  const backDeduct = (drawer.profileId ? prof.boxBackDeduct : undefined) ?? S.drawerBoxBackDeduct;
-  const depthFix = (drawer.profileId ? prof.boxDepthFix : undefined) ?? S.drawerBoxDepthFix;
-  const boxW = Math.max(100, faceW - S.bodyThk - backDeduct - (drawer.hidden ? S.drawerBoxHiddenExtra : 0));
-  const boxD = Math.max(50, slideMm - depthFix);
-  const sideH = Math.max(60, drawer.frontHeight - 50);
-  const fbH = Math.max(40, sideH - 25);
+  const backDeduct = drawer.boxBackDeductOverride ?? drawerSettings.drawerBoxBackDeduct;
+  const depthFix = drawer.boxDepthFixOverride ?? drawerSettings.drawerBoxDepthFix;
+  const boxW = Math.max(drawerSettings.drawerBoxMinWidth, faceW - S.bodyThk - backDeduct - (drawer.hidden ? drawerSettings.drawerBoxHiddenExtra : 0));
+  const boxD = Math.max(drawerSettings.drawerBoxMinDepth, slideMm - depthFix);
+  const sideH = Math.max(drawerSettings.drawerSideMinHeight, drawer.frontHeight - drawerSettings.drawerSideHeightDeduct);
+  const fbH = Math.max(drawerSettings.drawerFrontBackMinHeight, sideH - drawerSettings.drawerFrontBackHeightDeduct);
   return { slideMm, boxW, boxD, sideH, fbH, backDeduct, profile: prof };
 }
 
-export function drawerHoleHeights(drawers: { frontHeight: number }[], S: Settings): number[] {
-  const yStart = S.drawerHoleYStart ?? FIRST_DRAWER_HOLE_HEIGHT;
-  const yStep = S.drawerHoleYStep ?? DRAWER_HEIGHT_INCREMENT;
+export function drawerHoleHeights(drawers: { frontHeight: number; slideDepthCm?: number; profileId?: string; profileSnapshot?: DrawerSlideProfile }[], S: Settings): number[] {
   let cum = 0;
   return drawers.map((d, i) => {
+    const drawerSettings = d.slideDepthCm ? drawerSettingsFor(d as { slideDepthCm: number; profileId?: string; profileSnapshot?: DrawerSlideProfile }, S) : S;
+    const yStart = drawerSettings.drawerHoleYStart ?? FIRST_DRAWER_HOLE_HEIGHT;
+    const yStep = drawerSettings.drawerHoleYStep ?? DRAWER_HEIGHT_INCREMENT;
     const y = i === 0 ? yStart : yStep + cum;
     cum += d.frontHeight;
     return y;
   });
 }
 
-function kitchenHoleHeights(drawers: { frontHeight: number }[], S: Settings): number[] {
+function kitchenHoleHeights(drawers: { frontHeight: number; slideDepthCm?: number; profileId?: string; profileSnapshot?: DrawerSlideProfile; isLastDrawer?: boolean }[], S: Settings): number[] {
   const n = drawers.length;
-  const start = S.kitchenHoleYStart ?? KITCHEN_FIRST_HOLE_Y;
-  const last = S.kitchenHoleLastOffset ?? KITCHEN_LAST_DRAWER_OFFSET;
+  const hasManualLast = drawers.some((d) => d.isLastDrawer !== undefined);
+  const lastIndex = hasManualLast ? drawers.findIndex((d) => d.isLastDrawer === true) : n - 1;
   let cum = 0;
   return drawers.map((d, i) => {
-    const y = i === 0 ? start : i === n - 1 ? cum + last : start + cum;
+    const drawerSettings = d.slideDepthCm ? drawerSettingsFor(d as { slideDepthCm: number; profileId?: string; profileSnapshot?: DrawerSlideProfile }, S, true) : S;
+    const start = drawerSettings.kitchenHoleYStart ?? KITCHEN_FIRST_HOLE_Y;
+    const last = drawerSettings.kitchenHoleLastOffset ?? KITCHEN_LAST_DRAWER_OFFSET;
+    const y = i === lastIndex ? cum + last : i === 0 ? start : start + cum;
     cum += d.frontHeight;
     return y;
   });
 }
 
 /** auto slide-hole Y (from the row/bank bottom) for the drawer at index i, honoring kitchen mode */
-export function autoDrawerHoleY(drawers: { frontHeight: number }[], isKitchen: boolean, i: number, S: Settings): number {
+export function autoDrawerHoleY(drawers: { frontHeight: number; slideDepthCm?: number; profileId?: string; profileSnapshot?: DrawerSlideProfile; isLastDrawer?: boolean }[], isKitchen: boolean, i: number, S: Settings): number {
   const ys = isKitchen ? kitchenHoleHeights(drawers, S) : drawerHoleHeights(drawers, S);
   return ys[Math.min(i, Math.max(0, ys.length - 1))];
 }
 
 /** effective Y for a drawer: manual override wins, otherwise the auto rule */
-export function effectiveDrawerHoleY(dr: { yOffset?: number; frontHeight: number }, drawers: { frontHeight: number }[], isKitchen: boolean, i: number, S: Settings): number {
+export function effectiveDrawerHoleY(dr: { yOffset?: number; frontHeight: number }, drawers: { frontHeight: number; slideDepthCm?: number; profileId?: string; profileSnapshot?: DrawerSlideProfile; isLastDrawer?: boolean }[], isKitchen: boolean, i: number, S: Settings): number {
   return typeof dr.yOffset === "number" && Number.isFinite(dr.yOffset) ? dr.yOffset : autoDrawerHoleY(drawers, isKitchen, i, S);
 }
 /**
@@ -353,12 +387,11 @@ export function drawerBank(col: ColumnSpec, rowH: number, S: Settings): { y: num
 /**
  * ONE slide-hole X resolver used by every drilling path AND validation —
  * precedence: per-drawer override (DrawerSpec.holePatternX) → explicitly selected
- * hardware profile's pattern for this length → kitchen drawer at the kitchen-native
- * slide depth (50cm, dedicated pattern) → per-depth Settings → Drilling table →
+ * live hardware profile's pattern (the 45/50cm kitchen lengths share one) →
+ * kitchen drawer at 45/50cm → per-depth Settings → Drilling table →
  * geometric fallback.
  *
- * A profile only wins when the drawer EXPLICITLY names one (`profileId`), so
- * drawers that never picked hardware keep drilling exactly as before.
+ * Drawers without a profile selection follow the per-depth Settings table.
  */
 export function resolveSlidePatternX(
   dr: { slideDepthCm: number; holePatternX?: number[]; profileId?: string; profileSnapshot?: DrawerSlideProfile },
@@ -367,12 +400,18 @@ export function resolveSlidePatternX(
 ): number[] {
   if (dr.holePatternX && dr.holePatternX.length) return dr.holePatternX;
   const dCm = Math.round(dr.slideDepthCm);
+  const key = String(dCm);
   if (dr.profileId) {
-    const pat = drawerProfileOf(dr, S).holePatterns[String(dCm)];
+    const profile = drawerProfileOf(dr, S);
+    let profileKey = key;
+    if (isKitchen && (dCm === 45 || dCm === 50)) {
+      profileKey = profile.parametersByLength?.["50"]?.holePatternX || profile.holePatterns["50"] ? "50" : "45";
+    }
+    const pat = profile.parametersByLength?.[profileKey]?.holePatternX ?? profile.holePatterns[profileKey];
     if (pat && pat.length) return pat;
   }
   const pats = normalizeSlidePatterns(S.slideHolePatterns);
-  if (isKitchen && dCm === KITCHEN_SLIDE_CM) return pats["kitchen"] ?? KITCHEN_SLIDE_PATTERN;
+  if (isKitchen && (dCm === 45 || dCm === KITCHEN_SLIDE_CM)) return pats["kitchen"] ?? KITCHEN_SLIDE_PATTERN;
   return pats[String(dCm)] ?? getDrawerHolePattern(dCm);
 }
 
@@ -451,6 +490,7 @@ export function generateCabinetParts(cab: Cabinet, S: Settings): Part[] {
   const parts: Part[] = [];
   const cabinetPly = plyMaterialOf(S, cab);
   const mk: MkFn = (p) => {
+    const partPly = p.material === "plywood" ? plyMaterialById(S, p.matId ?? cabinetPly.id) : null;
     const part: Part = {
       cabId: cab.id,
       // cut list shows the cabinet size appended to the name (e.g. Base-01_600x720)
@@ -461,7 +501,6 @@ export function generateCabinetParts(cab: Cabinet, S: Settings): Part[] {
       grooves: [],
       shape: "rect",
       outline: [],
-      grain: p.material === "plywood",
       note: "",
       ...p,
       // every plywood part carries the cabinet's plywood material id (same
@@ -469,6 +508,9 @@ export function generateCabinetParts(cab: Cabinet, S: Settings): Part[] {
       // nesting and DXF can group them per material. An explicit p.matId wins
       // (the toe kick uses it to always come from the DEFAULT plywood).
       matId: p.matId !== undefined ? p.matId : p.material === "plywood" ? cabinetPly.id : undefined,
+      grain: p.material === "plywood"
+        ? partPly?.solid !== true && (p.grain ?? true)
+        : p.grain ?? false,
       w: Math.max(5, Math.round(p.w * 10) / 10),
       h: Math.max(5, Math.round(p.h * 10) / 10),
     };
@@ -515,6 +557,27 @@ export function generateCabinetParts(cab: Cabinet, S: Settings): Part[] {
       note: `cover ${label.toLowerCase()} · ${matName}${spanNote} · ${mat === "plywood" || finish === "oak" ? "banding: LWLW" : "white MDF · no banding"}`,
     });
   });
+
+  for (const part of parts) {
+    const cutouts = (cab.cutouts ?? []).filter(
+      (cutout) =>
+        cutout.partName === part.name &&
+        Math.abs(cutout.partW - part.w) < 0.05 &&
+        Math.abs(cutout.partH - part.h) < 0.05,
+    );
+    if (cutouts.length) {
+      part.cutouts = cutouts.map(({ id, shape, x, y, width, height, diameter, label }) => ({
+        id,
+        shape,
+        x,
+        y,
+        width,
+        height,
+        diameter,
+        label,
+      }));
+    }
+  }
 
   if (cab.qty > 1) parts.forEach((p) => (p.qty *= cab.qty));
   return parts;
@@ -929,12 +992,16 @@ function buildColumn(
   /** drill both faces bounding this column: outer side panels and/or inner dividers.
    * Hinge holes are NEVER drilled in plywood — the Ø35 cup is bored in the door only. */
   const drillLeft = (x: number, y: number, dia: number, kind: "shelf" | "slide") => {
-    if (sides.first) sides.L.holes.push({ x, y, dia, depth: 12, kind });
-    else if (sides.dividerL) sides.dividerL.holes.push({ x, y: clamp(y - rowY, 8, sides.dividerL.h - 8), dia, depth: 12, kind });
+    const part = sides.first ? sides.L : sides.dividerL;
+    if (!part) return;
+    part.holes.push({ x, y: sides.first ? y : clamp(y - rowY, 8, part.h - 8), dia, depth: 12, kind });
+    if (kind === "slide") part.drawerSlideFrontEdge = "right";
   };
   const drillRight = (x: number, y: number, dia: number, kind: "shelf" | "slide") => {
-    if (sides.last) sides.R.holes.push({ x: D - x, y, dia, depth: 12, kind });
-    else if (sides.dividerR) sides.dividerR.holes.push({ x: D - x, y: clamp(y - rowY, 8, sides.dividerR.h - 8), dia, depth: 12, kind });
+    const part = sides.last ? sides.R : sides.dividerR;
+    if (!part) return;
+    part.holes.push({ x: D - x, y: sides.last ? y : clamp(y - rowY, 8, part.h - 8), dia, depth: 12, kind });
+    if (kind === "slide") part.drawerSlideFrontEdge = "left";
   };
 
   /* ---- drawer bank placement (bottom / top / custom) — shelves fill the zone
@@ -1036,18 +1103,19 @@ function buildColumn(
       const dr = cab.isKitchen ? { ...dr0, hidden: false } : dr0;
       // ONE shared resolver — per-drawer X override → kitchen@50cm → per-depth
       // settings table → geometric fallback (same precedence as validation).
-      const pattern = resolveSlidePatternX(dr, cab.isKitchen, S);
+      const drawerSettings = drawerSettingsFor(dr, S, cab.isKitchen);
+      const pattern = resolveSlidePatternX(dr, cab.isKitchen, drawerSettings);
       // manual per-drawer Y override wins; otherwise the automatic stack rule.
       // Y is measured from the BANK bottom (which itself may be lifted by the
       // column's drawerAlign), so the holes follow the bank wherever it sits.
       const y = clamp(y0 + bank.y + effectiveDrawerHoleY(dr, col.drawers, cab.isKitchen, i, S), 12, sides.L.h - 12);
       pattern.forEach((p) => {
         const xL = D - p; // measured from the front edge
-        drillLeft(xL, y, S.slideHoleDiameter, "slide");
-        drillRight(xL, y, S.slideHoleDiameter, "slide");
+        drillLeft(xL, y, drawerSettings.slideHoleDiameter, "slide");
+        drillRight(xL, y, drawerSettings.slideHoleDiameter, "slide");
       });
-      if (cab.isKitchen) genKitchenDrawer(S, mk, dr, faceW, tag, i);
-      else genStandardDrawer(S, mk, dr, faceW, tag, i, cab.width, lay.w, cab);
+      if (cab.isKitchen) genKitchenDrawer(drawerSettings, mk, dr, faceW, tag, i);
+      else genStandardDrawer(drawerSettings, mk, dr, faceW, tag, i, cab.width, lay.w, cab);
     });
   }
 
@@ -1063,15 +1131,16 @@ function buildColumn(
         const subBank = drawerBank(sub, subH, S);
         sub.drawers.forEach((dr, di) => {
           const d2 = cab.isKitchen ? { ...dr, hidden: false } : dr;
-          const pattern = resolveSlidePatternX(d2, cab.isKitchen, S);
+          const drawerSettings = drawerSettingsFor(d2, S, cab.isKitchen);
+          const pattern = resolveSlidePatternX(d2, cab.isKitchen, drawerSettings);
           const ySub = clamp(y0 + si * subH + subBank.y + effectiveDrawerHoleY(d2, sub.drawers, cab.isKitchen, di, S), 12, sides.L.h - 12);
           pattern.forEach((p) => {
             const xL = D - p; // measured from the front edge
-            drillLeft(xL, ySub, S.slideHoleDiameter, "slide");
-            drillRight(xL, ySub, S.slideHoleDiameter, "slide");
+            drillLeft(xL, ySub, drawerSettings.slideHoleDiameter, "slide");
+            drillRight(xL, ySub, drawerSettings.slideHoleDiameter, "slide");
           });
-          if (cab.isKitchen) genKitchenDrawer(S, mk, d2, lay.w, stag, di);
-          else genStandardDrawer(S, mk, d2, lay.w, stag, di, undefined, undefined, cab);
+          if (cab.isKitchen) genKitchenDrawer(drawerSettings, mk, d2, lay.w, stag, di);
+          else genStandardDrawer(drawerSettings, mk, d2, lay.w, stag, di, undefined, undefined, cab);
         });
       } else if (sub.fixed) {
         mk({
@@ -1267,7 +1336,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), M
 function genStandardDrawer(
   S: Settings,
   mk: MkFn,
-  dr: { frontHeight: number; hidden: boolean; slideDepthCm: number; frontMdf?: boolean },
+  dr: DrawerSpec,
   faceW: number,
   tag: string,
   i: number,
@@ -1275,8 +1344,9 @@ function genStandardDrawer(
   sectionW?: number,
   cab?: Cabinet,
 ) {
-  const { boxD, sideH, fbH, slideMm, backDeduct } = drawerBoxDims(faceW, dr, S);
-  const dt = S.drawerThk;
+  const drawerSettings = drawerSettingsFor(dr, S);
+  const { boxD, sideH, fbH, slideMm, backDeduct } = drawerBoxDims(faceW, dr, drawerSettings);
+  const dt = drawerSettings.drawerThk;
   const label = dr.hidden ? "Hidden drawer" : "Drawer";
   const secW = sectionW ?? faceW;
   const outerW = cabOuterW ?? faceW;
@@ -1288,13 +1358,13 @@ function genStandardDrawer(
       // inlaid inside the carcass: width = section width − hiddenFrontDeduct
       mk({
         name: `${label} front${tag} #${i + 1}`,
-        w: Math.max(60, secW - S.hiddenFrontDeduct),
+        w: Math.max(60, secW - drawerSettings.hiddenFrontDeduct),
         h: dr.frontHeight - S.doorGap,
         material: "mdf",
         thickness: S.mdfThk,
         band: mdfBand(S),
         grain: false,
-        note: `inlaid ${S.hiddenFrontInset}mm inside · section width − ${S.hiddenFrontDeduct} · ${mdfBanded(S) ? "MDF oak · banding: LWLW" : "MDF white · no banding"}`,
+        note: `inlaid ${drawerSettings.hiddenFrontInset}mm inside · section width − ${drawerSettings.hiddenFrontDeduct} · ${mdfBanded(S) ? "MDF oak · banding: LWLW" : "MDF white · no banding"}`,
       });
     } else {
       // visible front sits ON the overlay plane (flush with doors)
@@ -1313,54 +1383,56 @@ function genStandardDrawer(
 
   // box sides (left + right plywood sliders) — 5.7mm groove, always 20mm SHORTER
   // than the slider so it stops short of both ends (10mm inset each side).
-  const grooveLen = Math.max(20, boxD - S.grooveShorter);
+  const grooveLen = Math.max(drawerSettings.drawerGrooveMinLength, boxD - drawerSettings.grooveShorter);
   const gInset = (boxD - grooveLen) / 2;
   const side = mk({
     name: `${label} side${tag} #${i + 1}`,
     w: boxD,
     h: sideH,
+    drawerSlideLengthMm: slideMm,
+    drawerSlideAxis: "x",
     qty: 2,
     material: "plywood",
     thickness: dt,
     band: { top: true },
-    note: `groove ${S.grooveWidth}mm × ${Math.round(grooveLen)}mm (slider ${Math.round(boxD)}mm − ${S.grooveShorter}) @ ${S.grooveFromBottom}mm from bottom`,
+    note: `groove ${drawerSettings.grooveWidth}mm × ${Math.round(grooveLen)}mm (slider ${Math.round(boxD)}mm − ${drawerSettings.grooveShorter}) @ ${drawerSettings.grooveFromBottom}mm from bottom`,
   });
   // rectangle pocket: grooveLen × 5.7mm, centred along the slider
-  const gy = S.grooveFromBottom;
-  side.grooves.push({ x1: gInset, y1: gy, x2: gInset + grooveLen, y2: gy + S.grooveWidth, width: S.grooveWidth });
+  const gy = drawerSettings.grooveFromBottom;
+  side.grooves.push({ x1: gInset, y1: gy, x2: gInset + grooveLen, y2: gy + drawerSettings.grooveWidth, width: drawerSettings.grooveWidth });
 
   // plywood box front/back = cabinet OUTER width − 33 − 49 (− 50 more when hidden)
-  const fbW = Math.max(60, outerW - S.drawerBoxFrontDeduct - backDeduct - (dr.hidden ? S.drawerBoxHiddenExtra : 0));
+  const fbW = Math.max(drawerSettings.drawerBoxMinWidth, outerW - drawerSettings.drawerBoxFrontDeduct - backDeduct - (dr.hidden ? drawerSettings.drawerBoxHiddenExtra : 0));
   const back = mk({
     name: `${label} box back${tag} #${i + 1}`,
     w: fbW,
     h: fbH,
     material: "plywood",
     thickness: dt,
-    note: `outer width − ${S.drawerBoxFrontDeduct} − ${backDeduct}${dr.hidden ? ` − ${S.drawerBoxHiddenExtra} (hidden)` : ""}`,
+    note: `outer width − ${drawerSettings.drawerBoxFrontDeduct} − ${backDeduct}${dr.hidden ? ` − ${drawerSettings.drawerBoxHiddenExtra} (hidden)` : ""}`,
   });
   // 6mm corner connector holes
-  back.holes.push({ x: 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
-  back.holes.push({ x: fbW - 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
+  back.holes.push({ x: drawerSettings.drawerCornerHoleOffset, y: drawerSettings.drawerCornerHoleOffset, dia: drawerSettings.drawerCornerHoleDiameter, depth: dt, kind: "shelf" });
+  back.holes.push({ x: fbW - drawerSettings.drawerCornerHoleOffset, y: drawerSettings.drawerCornerHoleOffset, dia: drawerSettings.drawerCornerHoleDiameter, depth: dt, kind: "shelf" });
   mk({
     name: `${label} box front${tag} #${i + 1}`,
     w: fbW,
     h: fbH,
     material: "plywood",
     thickness: dt,
-    note: `outer width − 33 − 49${dr.hidden ? " − 50 (hidden)" : ""}`,
+    note: `outer width − ${drawerSettings.drawerBoxFrontDeduct} − ${backDeduct}${dr.hidden ? ` − ${drawerSettings.drawerBoxHiddenExtra} (hidden)` : ""}`,
   });
   // drawer bottom = veneer that FOLLOWS the cabinet's plywood material (an oak
   // cabinet gets oak drawer bottoms, a white cabinet white ones) — exactly
   // like the cabinet back panel, so nesting groups and 3D color match.
   const cabinetPly = cab ? plyMaterialOf(S, cab) : plyMaterialById(S, null);
-  const botW = fbW + 18;
+  const botW = fbW + drawerSettings.drawerBottomWidthExtra;
   mk({
     name: `${label} bottom${tag} #${i + 1}`,
     w: botW,
     h: boxD,
     material: "back",
-    thickness: S.backThk,
+    thickness: drawerSettings.drawerBottomThk,
     matId: cabinetPly.id,
     grain: cabinetPly.solid !== true,
     note: `veneer drawer bottom · follows ${cabinetPly.name}${cabinetPly.solid !== true ? " · grain locked" : ""}`,
@@ -1371,11 +1443,12 @@ function genStandardDrawer(
 function genKitchenDrawer(
   S: Settings,
   mk: MkFn,
-  dr: { frontHeight: number; hidden: boolean; frontMdf?: boolean; slideDepthCm?: number },
+  dr: DrawerSpec,
   faceW: number,
   tag: string,
   i: number,
 ) {
+  const drawerSettings = drawerSettingsFor(dr, S, true);
   const label = dr.hidden ? "Hidden kitchen drawer" : "Kitchen drawer";
   const slideCm = Math.round(dr.slideDepthCm ?? KITCHEN_SLIDE_CM);
   // MDF front only when the user explicitly enables it
@@ -1388,23 +1461,23 @@ function genKitchenDrawer(
       thickness: S.mdfThk,
       band: mdfBand(S),
       grain: false,
-      note: `${dr.hidden ? `inlaid ${S.hiddenFrontInset}mm inside` : "overlay front"} · kitchen · ${mdfBanded(S) ? "MDF oak · banding: LWLW" : "MDF white · no banding"}`,
+      note: `${dr.hidden ? `inlaid ${drawerSettings.hiddenFrontInset}mm inside` : "overlay front"} · kitchen · ${mdfBanded(S) ? "MDF oak · banding: LWLW" : "MDF white · no banding"}`,
     });
   mk({
     name: `${label} bottom${tag} #${i + 1}`,
-    w: Math.max(120, faceW - 108 - (dr.hidden ? 50 : 0)),
-    h: Math.max(60, slideCm * 10 - 5),
+    w: Math.max(drawerSettings.kitchenDrawerMinWidth, faceW - drawerSettings.kitchenDrawerBottomWidthDeduct - (dr.hidden ? drawerSettings.kitchenDrawerHiddenExtra : 0)),
+    h: Math.max(drawerSettings.kitchenDrawerMinDepth, slideCm * 10 - drawerSettings.kitchenDrawerBottomDepthDeduct),
     material: "plywood",
-    thickness: S.bodyThk,
+    thickness: drawerSettings.kitchenDrawerBoxThk,
     grain: false,
     note: `${slideCm * 10}mm slide (by chosen depth)`,
   });
   mk({
     name: `${label} back${tag} #${i + 1}`,
-    w: Math.max(120, faceW - 120 - (dr.hidden ? 50 : 0)),
-    h: dr.frontHeight <= 200 ? 68 : 183,
+    w: Math.max(drawerSettings.kitchenDrawerMinWidth, faceW - drawerSettings.kitchenDrawerBackWidthDeduct - (dr.hidden ? drawerSettings.kitchenDrawerHiddenExtra : 0)),
+    h: dr.frontHeight <= drawerSettings.kitchenDrawerBackHeightThreshold ? drawerSettings.kitchenDrawerBackHeightShort : drawerSettings.kitchenDrawerBackHeightTall,
     material: "plywood",
-    thickness: S.bodyThk,
+    thickness: drawerSettings.kitchenDrawerBoxThk,
   });
 }
 
@@ -1678,10 +1751,15 @@ function partKey(p: Part): string {
   const hs = p.holes.map((h) => `${r2(h.x)},${r2(h.y)},${r2(h.dia)},${h.kind}`).join(";");
   const gs = p.grooves.map((g) => `${r2(g.x1)},${r2(g.y1)},${r2(g.x2)},${r2(g.y2)}`).join(";");
   const ol = p.outline.map(([x, y]) => `${r2(x)},${r2(y)}`).join(";");
+  const cs = cutoutSignature(p);
   // matId splits plywood into per-material groups (default plywood = "")
-  return [p.name, p.cabName, r2(p.w), r2(p.h), p.material, p.matId ?? "", p.thickness, p.shape, ol, bandStr(p.band), p.note, hs, gs].join("|");
+  return [p.name, p.cabName, r2(p.w), r2(p.h), p.material, p.matId ?? "", p.thickness, p.shape, ol, bandStr(p.band), p.note, hs, gs, cs, p.drawerSlideLengthMm ?? "", p.drawerSlideAxis ?? "", p.drawerSlideFrontEdge ?? ""].join("|");
 }
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const cutoutSignature = (p: Part) =>
+  (p.cutouts ?? [])
+    .map((c) => `${c.shape},${r2(c.x)},${r2(c.y)},${r2(c.width ?? 0)},${r2(c.height ?? 0)},${r2(c.diameter ?? 0)},${c.label ?? ""}`)
+    .join(";");
 
 export function mergePieces(parts: Part[]): Part[] {
   const map = new Map<string, Part>();
@@ -1707,10 +1785,37 @@ export function mergePieces(parts: Part[]): Part[] {
 function rotate90(p: Part, noteSuffix: string): Part {
   const w = p.w;
   const rot = ([x, y]: [number, number]): [number, number] => [y, w - x];
+  const rotateCutout = (cutout: CutoutGeometry): CutoutGeometry => {
+    if (cutout.shape === "circle") {
+      const [x, y] = rot([cutout.x, cutout.y]);
+      return { ...cutout, x, y };
+    }
+    const width = cutout.width ?? 0;
+    const height = cutout.height ?? 0;
+    const corners = [
+      rot([cutout.x, cutout.y]),
+      rot([cutout.x + width, cutout.y]),
+      rot([cutout.x + width, cutout.y + height]),
+      rot([cutout.x, cutout.y + height]),
+    ];
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => y);
+    return {
+      ...cutout,
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    };
+  };
   return {
     ...p,
     w: p.h,
     h: p.w,
+    drawerSlideAxis: p.drawerSlideAxis ? (p.drawerSlideAxis === "x" ? "y" : "x") : undefined,
+    drawerSlideFrontEdge: p.drawerSlideFrontEdge
+      ? ({ top: "right", right: "bottom", bottom: "left", left: "top" } as const)[p.drawerSlideFrontEdge]
+      : undefined,
     band: { top: p.band.left, right: p.band.top, bottom: p.band.right, left: p.band.bottom },
     holes: p.holes.map((h) => {
       const [x, y] = rot([h.x, h.y]);
@@ -1721,6 +1826,7 @@ function rotate90(p: Part, noteSuffix: string): Part {
       const [x2, y2] = rot([g.x2, g.y2]);
       return { ...g, x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) };
     }),
+    cutouts: p.cutouts?.map(rotateCutout),
     outline: p.outline.length > 2 ? p.outline.map(rot) : p.outline,
     note: p.note ? `${p.note} · ${noteSuffix}` : noteSuffix,
   };
@@ -1784,7 +1890,7 @@ export function applyManualRotation(parts: Part[], rot: RotationOverrides = {}):
  * Rules:
  *  · thickness 0 = auto → plywood: bodyThk (16.5) · MDF: mdfThk (19) · back: backThk (5)
  *  · MDF banding follows the finish (oak = banded, white = none); plywood is banded
- *  · grain lock: plywood always; MDF only when oak (or an explicit PanelItem.grain)
+ *  · grain lock: grain-bearing plywood; MDF only when oak (or an explicit PanelItem.grain)
  */
 export function generatePanelParts(panels: PanelItem[], S: Settings): Part[] {
   const out: Part[] = [];
@@ -1796,7 +1902,9 @@ export function generatePanelParts(panels: PanelItem[], S: Settings): Part[] {
     const autoThk = mat === "mdf" ? S.mdfThk : mat === "back" ? S.backThk : S.bodyThk;
     const thk = pn.thk > 0 ? Math.round(pn.thk * 10) / 10 : autoThk;
     const finish: MdfFinish = mat === "mdf" ? (pn.finish ?? S.mdfFinish) : "white";
-    const grain = pn.grain ?? (mat === "plywood" || finish === "oak");
+    const grain = pn.grain ?? (mat === "plywood"
+      ? plyMaterialById(S, pn.matId ?? null).solid !== true
+      : finish === "oak");
     const baseName = (pn.name || "Panel").trim() || "Panel";
     // part number → "P5 · <name>"; a second panel with the same number becomes
     // "P5-A · <name>", then "P5-B" … so every cut-list label stays unique
@@ -1825,9 +1933,9 @@ export function generatePanelParts(panels: PanelItem[], S: Settings): Part[] {
       qty: pack,
       material: mat,
       thickness: thk,
-      // panels may pick ANY plywood material (matId); undefined = project default →
-      // nesting groups it as "def" (the default-plywood group)
-      matId: mat === "plywood" ? (pn.matId ?? undefined) : undefined,
+      // Resolve an unspecified panel material to the same concrete project
+      // default id used by cabinet parts, so they share a nesting group.
+      matId: mat === "plywood" ? (pn.matId ?? defaultPlyId(S)) : undefined,
       band: mat === "plywood" ? { top: true, bottom: true, left: true, right: true } : mat === "mdf" ? mdfBand(S, finish) : {},
       holes: [],
       grooves: [],
@@ -1879,9 +1987,10 @@ export function allPartsMerged(
   rot: RotationOverrides = {},
   skip: SkipNestOverrides = {},
   size: SizeOverrides = {},
+  cutList: CutListOverrides = {},
 ): Part[] {
   const merged = mergePieces(allParts(cabs, S, ov, panels, rot, skip, size));
-  if (Object.keys(skip).length === 0 && Object.keys(size).length === 0) return merged;
+  if (Object.keys(skip).length === 0 && Object.keys(size).length === 0 && Object.keys(cutList).length === 0) return merged;
   return merged.map((p) => {
     let q: Part = p;
     const cid = partToggleId(p);
@@ -1889,6 +1998,14 @@ export function allPartsMerged(
     const so = size[cid];
     if (so && Number.isFinite(so.w) && so.w > 0 && Number.isFinite(so.h) && so.h > 0) {
       q = { ...q, w: so.w, h: so.h, sizeOverride: { w: so.w, h: so.h } };
+    }
+    const cut = cutList[cid];
+    if (cut) {
+      q = {
+        ...q,
+        ...(cut.number !== undefined ? { partNumber: cut.number } : {}),
+        ...(Number.isFinite(cut.qty) ? { qty: Math.max(1, Math.round(cut.qty!)) } : {}),
+      };
     }
     return q;
   });
@@ -2019,7 +2136,8 @@ export function validateCabinet(c: Cabinet, S: Settings): { level: "err" | "warn
     const dir = sum < BH ? "missing" : "over";
     out.push({ level: "err", msg: `Row heights Σ ${Math.round(sum)}mm ≠ box height ${Math.round(BH)}mm = ${diff}mm ${dir}` });
   }
-  if (c.width <= 0 || c.height <= 0 || c.depth <= 0) out.push({ level: "err", msg: "Dimensions must be greater than zero" });
+  if (c.width <= 0 || c.height <= 0) out.push({ level: "err", msg: "Dimensions must be greater than zero" });
+  if (c.depth < 50) out.push({ level: "err", msg: "Cabinet depth must be at least 50mm" });
   if (c.rows.length === 0) out.push({ level: "warn", msg: "No rows defined — empty carcass" });
   // unsupported combinations — the generator silently picks corner geometry
   // over stacked boxes, and stacked L/C bodies lose their side notch
@@ -2052,17 +2170,21 @@ export function validateCabinet(c: Cabinet, S: Settings): { level: "err" | "warn
           // this length, and unverified (local) numbers are called out
           if (d.profileId) {
             const prof = drawerProfileOf(d, S);
-            const pat = prof.holePatterns[String(Math.round(d.slideDepthCm))];
-            if (!pat || !pat.length) {
-              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} — ${prof.brand} ${prof.model} has no hole pattern for ${Math.round(d.slideDepthCm * 10)}mm, falling back to Settings → Drilling` });
+            const lengthCm = Math.round(d.slideDepthCm);
+            const profileIssues = validateDrawerProfile(prof).filter((issue) => issue.lengthCm === lengthCm);
+            for (const issue of profileIssues) {
+              out.push({
+                level: issue.level === "error" ? "err" : "warn",
+                msg: `${label}: drawer ${di + 1} — ${prof.brand} ${prof.model}: ${issue.message}`,
+              });
             }
             if (!prof.verified) {
               out.push({ level: "warn", msg: `${label}: drawer ${di + 1} uses UNVERIFIED profile "${prof.brand} ${prof.model}" — verify against the manufacturer drawing` });
             }
-            // Compare with the library, not the frozen snapshot used for manufacturing.
+            // Existing drawers follow edits to their selected live profile.
             const live = S.drawerProfiles?.find((p) => p.id === d.profileId);
             if (d.pinnedProfileSig && live && d.pinnedProfileSig !== profileSignature(live)) {
-              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} — library profile "${prof.brand} ${prof.model}" was edited. ${d.profileSnapshot ? "This drawer keeps its saved hardware geometry." : "This older assignment has no snapshot; re-check its geometry."} Re-select hardware only to adopt the new configuration.` });
+              out.push({ level: "warn", msg: `${label}: drawer ${di + 1} — library profile "${prof.brand} ${prof.model}" changed since assignment; this drawer now uses the updated configuration.` });
             }
           }
         });

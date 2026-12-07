@@ -14,6 +14,7 @@ export function ThreeCanvas({
   exploded = false,
   followLayout = false,
   panels = [],
+  quality = "default",
   onReady,
   onCabinetClick,
   className,
@@ -28,6 +29,7 @@ export function ThreeCanvas({
   exploded?: boolean;
   followLayout?: boolean;
   panels?: PanelItem[];
+  quality?: "default" | "light";
   onReady?: (v: CabinetViewer) => void;
   onCabinetClick?: (cab: Cabinet | null) => void;
   className?: string;
@@ -43,14 +45,14 @@ export function ThreeCanvas({
 
   useEffect(() => {
     if (!ref.current) return;
-    const v = new CabinetViewer(ref.current);
+    const v = new CabinetViewer(ref.current, quality);
     viewerRef.current = v;
     readyRef.current?.(v);
     return () => {
       v.dispose();
       viewerRef.current = null;
     };
-  }, []);
+  }, [quality]);
 
   // raycasting: detect which cabinet was clicked
   const raycaster = useRef(new THREE.Raycaster());
@@ -76,11 +78,11 @@ export function ThreeCanvas({
   };
 
   // rebuilding the scene is expensive — wait for typing/dragging to settle
-  const dCabinets = useDebounced(cabinets, 200);
-  const dSettings = useDebounced(settings, 200);
-  const dSpacing = useDebounced(spacing, 200);
-  const dFollow = useDebounced(followLayout, 200);
-  const dPanels = useDebounced(panels, 200);
+  const dCabinets = useDebounced(cabinets, 80);
+  const dSettings = useDebounced(settings, 80);
+  const dSpacing = useDebounced(spacing, 80);
+  const dFollow = useDebounced(followLayout, 80);
+  const dPanels = useDebounced(panels, 80);
 
   useEffect(() => {
     const v = viewerRef.current;
@@ -96,19 +98,31 @@ export function ThreeCanvas({
   }, [showDims]);
 
   useEffect(() => {
-    if (viewerRef.current) viewerRef.current.doorsOpen = doorsOpen;
+    viewerRef.current?.setDoorsOpen(doorsOpen);
   }, [doorsOpen]);
 
   useEffect(() => {
-    if (viewerRef.current) viewerRef.current.drawersOpen = drawersOpen;
+    viewerRef.current?.setDrawersOpen(drawersOpen);
   }, [drawersOpen]);
 
   useEffect(() => {
     viewerRef.current?.setExploded(exploded ? 1 : 0);
   }, [exploded]);
 
+  const sceneLabel = cabinets.length
+    ? `3D preview showing ${cabinets.length} cabinet${cabinets.length === 1 ? "" : "s"}${panels.length ? ` and ${panels.length} raw panel${panels.length === 1 ? "" : "s"}` : ""}. Use the camera controls to change the view.${onCabinetClick ? " Click a cabinet to select it." : ""}`
+    : panels.length
+      ? `3D preview showing ${panels.length} raw panel${panels.length === 1 ? "" : "s"}.`
+      : "Empty 3D cabinet preview.";
   return (
-    <div ref={ref} className={className} style={{ cursor: onCabinetClick ? "pointer" : "default" }} onClick={onCabinetClick ? onClick : undefined} />
+    <div
+      ref={ref}
+      role="img"
+      aria-label={sceneLabel}
+      className={className}
+      style={{ cursor: onCabinetClick ? "pointer" : "default" }}
+      onClick={onCabinetClick ? onClick : undefined}
+    />
   );
 }
 

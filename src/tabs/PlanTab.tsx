@@ -17,11 +17,18 @@ function PlanPosInput({ value, label, onCommit }: { value: number; label: string
       <span className="text-ink-400">{label}</span>
       <input
         className="inp !w-[64px] !py-0.5 !px-1.5 font-mono text-[10.5px]"
+        type="number"
+        step={GRID}
+        inputMode="decimal"
+        aria-label={`${label} position in millimeters`}
         value={txt}
         onChange={(e) => {
           setTxt(e.target.value);
-          const n = parseFloat(e.target.value);
-          if (isFinite(n)) onCommit(n);
+          const n = e.target.value.trim() ? e.target.valueAsNumber : Number.NaN;
+          if (Number.isFinite(n)) onCommit(n);
+        }}
+        onBlur={() => {
+          if (!txt.trim() || !Number.isFinite(Number(txt))) setTxt(String(value));
         }}
       />
       <span className="text-ink-500">mm</span>

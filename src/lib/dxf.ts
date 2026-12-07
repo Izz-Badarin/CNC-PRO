@@ -13,6 +13,7 @@ const LAYERS: [string, number][] = [
   ["SLIDE_HOLES", 4],
   ["DRAWER_GROOVE", 5],
   ["SLOT", 6],
+  ["CUTOUTS", 5],
   ["LABEL", 2],
 ];
 
@@ -89,6 +90,31 @@ export function buildDxfForSheet(sheet: Sheet, labels: boolean, opts?: { bandMar
         const a = corners[i];
         const b = corners[(i + 1) % 4];
         e += line(layer, ox + x + a[0], y + a[1], ox + x + b[0], y + b[1]);
+      }
+    });
+    (part.cutouts ?? []).forEach((cutout) => {
+      const mapPoint = (px: number, py: number): [number, number] =>
+        pp.rotated ? rotPoint(px, py, part.w) : [px, py];
+      if (cutout.shape === "circle") {
+        const dia = cutout.diameter;
+        if (!Number.isFinite(cutout.x) || !Number.isFinite(cutout.y) || !Number.isFinite(dia) || !dia || dia <= 0) return;
+        const [cx, cy] = mapPoint(cutout.x, cutout.y);
+        e += circle("CUTOUTS", ox + x + cx, y + cy, dia / 2);
+        return;
+      }
+      const width = cutout.width;
+      const height = cutout.height;
+      if (!Number.isFinite(cutout.x) || !Number.isFinite(cutout.y) || !Number.isFinite(width) || !Number.isFinite(height) || !width || !height || width <= 0 || height <= 0) return;
+      const corners: [number, number][] = [
+        mapPoint(cutout.x, cutout.y),
+        mapPoint(cutout.x + width, cutout.y),
+        mapPoint(cutout.x + width, cutout.y + height),
+        mapPoint(cutout.x, cutout.y + height),
+      ];
+      for (let i = 0; i < corners.length; i++) {
+        const a = corners[i];
+        const b = corners[(i + 1) % corners.length];
+        e += line("CUTOUTS", ox + x + a[0], y + a[1], ox + x + b[0], y + b[1]);
       }
     });
     // edge-banding markers — EXACTLY 3 solid triangle arrowheads (NO tail) per

@@ -61,13 +61,12 @@ export function setActiveUserId(id: string, version: number) {
   }
 }
 
-/** create a user and make it active */
+/** create a user record; the app activates it only after saving the current user */
 export function createUser(name: string, version: number): User {
   const user: User = { id: uid(), name: name.trim() || "User", createdAt: Date.now(), lastActive: Date.now() };
   const users = readUsers(version);
   users.push(user);
   saveUsers(users, version);
-  setActiveUserId(user.id, version);
   return user;
 }
 

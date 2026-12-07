@@ -35,8 +35,8 @@ export function UserSelectModal({
   onClose: () => void;
   users: User[];
   activeUserId: string | null;
-  onSelect: (id: string) => void;
-  onCreate: (name: string) => void;
+  onSelect: (id: string) => boolean | void;
+  onCreate: (name: string) => boolean | void;
   launchMode?: boolean;
   /** show the close (X) even in launch mode — used when opened via Logout / switch from inside the app */
   closable?: boolean;
@@ -44,6 +44,9 @@ export function UserSelectModal({
 }) {
   const [pickedId, setPickedId] = useState<string | null>(activeUserId);
   const [skipNext, setSkipNext] = useState(false);
+  const [createMode, setCreateMode] = useState(false);
+  const [newUserName, setNewUserName] = useState("");
+  const [createError, setCreateError] = useState("");
 
   useEffect(() => {
     if (open) setPickedId(activeUserId ?? users[0]?.id ?? null);
@@ -52,14 +55,6 @@ export function UserSelectModal({
   if (!open) return null;
 
   const picked = users.find((u) => u.id === pickedId) ?? null;
-
-  const promptCreate = () => {
-    const name = window.prompt("New user name — this user gets their own settings, cabinets and projects on this device", "");
-    if (name && name.trim()) {
-      onCreate(name.trim());
-      onClose();
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-ink-950/90 p-4 backdrop-blur-sm">
@@ -89,8 +84,7 @@ export function UserSelectModal({
                 onClick={() => {
                   setPickedId(u.id);
                   if (!launchMode) {
-                    onSelect(u.id);
-                    onClose();
+                    if (onSelect(u.id) !== false) onClose();
                   }
                 }}
               >
@@ -107,16 +101,66 @@ export function UserSelectModal({
               </button>
             );
           })}
-          <button
-            className="flex w-full items-center gap-3 rounded-xl border border-dashed border-white/[0.12] px-3 py-2.5 text-left text-ink-300 transition-all hover:border-amber-400/40 hover:text-amber-200"
-            onClick={promptCreate}
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-ink-800">
-              <Plus size={15} />
-            </span>
-            <span className="text-[13.5px] font-semibold">New user…</span>
-            <span className="ml-auto text-[10.5px] text-ink-500">own settings &amp; projects</span>
-          </button>
+          {createMode ? (
+            <form
+              className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/[0.04] p-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = newUserName.trim();
+                if (!name) return;
+                if (users.some((user) => user.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+                  setCreateError("A user with this name already exists.");
+                  return;
+                }
+                if (onCreate(name) !== false) {
+                  setCreateMode(false);
+                  setNewUserName("");
+                  setCreateError("");
+                  onClose();
+                }
+              }}
+            >
+              <input
+                autoFocus
+                className="inp min-w-0 flex-1 !py-2 text-[12px]"
+                aria-label="New user name"
+                placeholder="User name"
+                maxLength={48}
+                value={newUserName}
+                onChange={(e) => { setNewUserName(e.target.value); setCreateError(""); }}
+              />
+              <button
+                type="submit"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-glow text-ink-950 transition hover:brightness-110 disabled:pointer-events-none disabled:opacity-40"
+                aria-label="Create user"
+                title="Create user"
+                disabled={!newUserName.trim()}
+              >
+                <Check size={15} />
+              </button>
+              <button
+                type="button"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-400 transition hover:bg-white/[0.05] hover:text-ink-100"
+                aria-label="Cancel creating user"
+                title="Cancel"
+                onClick={() => { setCreateMode(false); setNewUserName(""); }}
+              >
+                <X size={15} />
+              </button>
+            </form>
+          ) : (
+            <button
+              className="flex w-full items-center gap-3 rounded-xl border border-dashed border-white/[0.12] px-3 py-2.5 text-left text-ink-300 transition-all hover:border-amber-400/40 hover:text-amber-200"
+              onClick={() => setCreateMode(true)}
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-ink-800">
+                <Plus size={15} />
+              </span>
+              <span className="text-[13.5px] font-semibold">New user</span>
+              <span className="ml-auto text-[10.5px] text-ink-500">own settings &amp; projects</span>
+            </button>
+          )}
+          {createError && <p className="px-2 pt-1 text-[11px] text-red-300" role="alert">{createError}</p>}
         </div>
 
         {launchMode && (
@@ -132,8 +176,7 @@ export function UserSelectModal({
                   if (skipNext) localStorage.setItem(SKIP_USER_GATE_KEY, "1");
                   else localStorage.removeItem(SKIP_USER_GATE_KEY);
                 } catch {}
-                if (picked) onSelect(picked.id);
-                onClose();
+                if (!picked || onSelect(picked.id) !== false) onClose();
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 px-4 py-2 text-[13px] font-semibold text-ink-950 shadow-[0_4px_16px_-4px_rgba(245,179,60,0.5)] transition-all hover:brightness-110 disabled:pointer-events-none disabled:opacity-40"
             >

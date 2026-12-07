@@ -4,6 +4,7 @@ import {
   bandLengthMm,
   bandStr,
   drillOps,
+  type CutListOverrides,
   type GrainOverrides,
   type RotationOverrides,
   type SizeOverrides,
@@ -20,12 +21,13 @@ import {
   drillOps as modelDrillOps,
   glassDoorRefs as modelGlassDoorRefs,
 } from "./model";
-import { nestParts } from "./nesting";
+import { grainAxisOnSheet, nestParts } from "./nesting";
 import { layoutCabs, panelPositions } from "./layout2d";
 import { plyMaterialById, partMatName, SETTINGS_VERSION, wastePctOf, applyWaste, bomOrderQty, type LibraryItem } from "./defaults";
+import { bomCostKey, formatBomMoney, normalizeBomCurrency } from "./bomCosting";
 
-const allParts = (c: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, skip: SkipNestOverrides = {}, size: SizeOverrides = {}) =>
-  allPartsMerged(c, S, ov, panels, rot, skip, size);
+const allParts = (c: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, skip: SkipNestOverrides = {}, size: SizeOverrides = {}, cutList: CutListOverrides = {}) =>
+  allPartsMerged(c, S, ov, panels, rot, skip, size, cutList);
 
 /** human material label honoring per-cabinet plywood materials (ply name / veneer back follows ply) */
 const matLabel = (S: Settings, p: { material: string; matId?: string }) => partMatName(S, p);
@@ -100,9 +102,18 @@ export function downloadRaw(filename: string, content: string, mime = "applicati
     try {
       const w = window.open("", "_blank");
       if (w) {
-        w.document.write(`<pre>${content.slice(0, 20000)}</pre>`);
+        w.document.write(`<pre>${content.slice(0, 20000).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]!))}</pre>`);
         w.document.title = filename;
       }
+    } catch {}
+  }
+}
+
+export function downloadBlob(filename: string, blob: Blob) {
+  if (!triggerDownload(blob, filename)) {
+    try {
+      const w = window.open("", "_blank");
+      if (w) w.document.title = filename;
     } catch {}
   }
 }
@@ -294,12 +305,13 @@ export function frontElevationDxf(cabs: Cabinet[], panels: PanelItem[] = []): st
 }
 
 /* ---------------- cut list csv ---------------- */
-export function cutListCsv(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, size: SizeOverrides = {}): string {
+export function cutListCsv(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, size: SizeOverrides = {}, cutList: CutListOverrides = {}): string {
   const rows: (string | number)[][] = [
-    ["Cabinet", "Part", "Material", "Grain locked", "Length mm", "Width mm", "Qty", "Edge banding", "Bend length m", "Holes", "Shape"],
+    ["#", "Cabinet", "Part", "Material", "Grain locked", "Length mm", "Width mm", "Qty", "Edge banding", "Bend length m", "Holes", "Shape"],
   ];
-  allParts(cabs, S, ov, panels, rot, {}, size).forEach((p) => {
+  allParts(cabs, S, ov, panels, rot, {}, size, cutList).forEach((p, index) => {
   rows.push([
+    p.partNumber ?? index + 1,
     p.cabName,
     p.name,
     matLabel(S, p),
@@ -328,12 +340,12 @@ export function drillingCsv(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {
 
 
 /* ---------------- nesting csv ---------------- */
-export function nestingCsv(cabs: Cabinet[], S: Settings, panels: PanelItem[] = [], ov: GrainOverrides = {}, rot: RotationOverrides = {}, skip: SkipNestOverrides = {}, size: SizeOverrides = {}): string {
-  const rows: (string | number)[][] = [["Sheet group", "Sheet #", "Cabinet", "Part", "X mm", "Y mm", "W mm", "H mm", "Rotated"]];
-  nestParts(allParts(cabs, S, ov, panels, rot, skip, size), S).forEach((g) =>
+export function nestingCsv(cabs: Cabinet[], S: Settings, panels: PanelItem[] = [], ov: GrainOverrides = {}, rot: RotationOverrides = {}, skip: SkipNestOverrides = {}, size: SizeOverrides = {}, cutList: CutListOverrides = {}): string {
+  const rows: (string | number)[][] = [["Sheet group", "Sheet #", "Cut-list #", "Cabinet", "Part", "X mm", "Y mm", "W mm", "H mm", "Rotated", "Grain axis on sheet"]];
+  nestParts(allParts(cabs, S, ov, panels, rot, skip, size, cutList), S).forEach((g) =>
     g.sheets.forEach((s) =>
       s.placed.forEach((pp) =>
-        rows.push([g.key, s.index + 1, pp.part.cabName, pp.part.name, pp.x, pp.y, pp.w, pp.h, pp.rotated ? "yes" : "no"]),
+        rows.push([g.key, s.index + 1, pp.part.partNumber ?? "", pp.part.cabName, pp.part.name, pp.x, pp.y, pp.w, pp.h, pp.rotated ? "yes" : "no", grainAxisOnSheet(pp.part, pp.rotated)]),
       ),
     ),
   );
@@ -341,11 +353,11 @@ export function nestingCsv(cabs: Cabinet[], S: Settings, panels: PanelItem[] = [
 }
 
 /* ---------------- HTML / print ---------------- */
-export function cutListHtml(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, size: SizeOverrides = {}): string {
-  const parts = allParts(cabs, S, ov, panels, rot, {}, size);
+export function cutListHtml(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, size: SizeOverrides = {}, cutList: CutListOverrides = {}): string {
+  const parts = allParts(cabs, S, ov, panels, rot, {}, size, cutList);
   const trs = parts
     .map(
-      (p, i) => `<tr><td>${i + 1}</td><td>${p.cabName}</td><td>${p.name}</td><td>${matLabel(S, p)}</td>
+      (p, i) => `<tr><td>${p.partNumber ?? i + 1}</td><td>${p.cabName}</td><td>${p.name}</td><td>${matLabel(S, p)}</td>
       <td>${p.thickness}</td><td>${p.w}</td><td>${p.h}</td><td>${p.qty}</td><td>${bandStr(p.band)}</td><td>${((bandLengthMm(p) * p.qty) / 1000).toFixed(2)}</td><td>${p.holes.length * p.qty}</td></tr>`,
     )
     .join("");
@@ -359,9 +371,9 @@ export function cutListHtml(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {
   <tbody>${trs}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
 }
 
-export function labelsHtml(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, size: SizeOverrides = {}): string {
+export function labelsHtml(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}, panels: PanelItem[] = [], rot: RotationOverrides = {}, size: SizeOverrides = {}, cutList: CutListOverrides = {}): string {
   const cards: string[] = [];
-  allParts(cabs, S, ov, panels, rot, {}, size).forEach((p) => {
+  allParts(cabs, S, ov, panels, rot, {}, size, cutList).forEach((p) => {
     for (let i = 0; i < p.qty; i++) {
       const edges = [
         p.band.top ? `<span class="e">TOP</span>` : "",
@@ -372,7 +384,7 @@ export function labelsHtml(cabs: Cabinet[], S: Settings, ov: GrainOverrides = {}
       const maxd = Math.max(p.w, p.h);
       const sc = 62 / maxd;
       cards.push(`<div class="card">
-        <div class="hd">${p.cabName}</div>
+        <div class="hd">${p.partNumber ?? ""} · ${p.cabName}</div>
         <div class="nm">${p.name}${p.qty > 1 ? ` — ${i + 1}/${p.qty}` : ""}</div>
         <div class="dm">${p.w} × ${p.h} × ${p.thickness} <span>${matLabel(S, p)}</span></div>
         <div class="band">${edges || '<span class="e off">NO BANDING</span>'}</div>
@@ -435,6 +447,7 @@ export function bomReportHtml(
   const projType = project?.type || "-";
   const projStatus = project?.status || "draft";
   const projNotes = project?.notes || "";
+  const bomCurrency = normalizeBomCurrency(project?.bomCurrency);
   const customer = customers?.find((c) => c.id === project?.customerId) ?? null;
 
   const frontSvg = frontElevationSvg(cabinets, panels);
@@ -652,8 +665,16 @@ export function bomReportHtml(
   // waste/loss allowance is added ONLY to edge banding, shelf pins and hinges;
   // every other line is ordered at the exact net quantity.
   const bomTable = bomRows
-    .map((r) => `<tr><td>${escH(r.category)}</td><td>${escH(r.item)}</td><td class="num">${r.qty}</td><td class="num"><b>${bomOrderQty(r.qty, r.unit, r.item, wastePct)}</b></td><td>${escH(r.unit)}</td><td class="small">${escH(r.note || "")}</td></tr>`)
+    .map((r) => {
+      const unitCost = project?.bomUnitCosts?.[bomCostKey(r.category, r.item, r.unit)];
+      const lineTotal = Number.isFinite(unitCost) ? bomOrderQty(r.qty, r.unit, r.item, wastePct) * unitCost! : null;
+      return `<tr><td>${escH(r.category)}</td><td>${escH(r.item)}</td><td class="num">${r.qty}</td><td class="num"><b>${bomOrderQty(r.qty, r.unit, r.item, wastePct)}</b></td><td>${escH(r.unit)}</td><td class="num">${unitCost == null ? "" : escH(formatBomMoney(unitCost, bomCurrency))}</td><td class="num">${lineTotal == null ? "" : escH(formatBomMoney(lineTotal, bomCurrency))}</td><td class="small">${escH(r.note || "")}</td></tr>`;
+    })
     .join("");
+  const bomCostTotal = bomRows.reduce((sum, row) => {
+    const unitCost = project?.bomUnitCosts?.[bomCostKey(row.category, row.item, row.unit)];
+    return sum + (Number.isFinite(unitCost) ? bomOrderQty(row.qty, row.unit, row.item, wastePct) * unitCost! : 0);
+  }, 0);
 
   const cutByMat = [...materialsByKey.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
@@ -736,7 +757,8 @@ export function bomReportHtml(
   <div class="page" id="p4">
     <h2>Bill of Materials - Materials and Hardware (M + U + L)</h2>
     <p class="small">Sheet counts from actual nesting output. Slides counted per drawer at real slide depth (pairs/drawer). Hinges from new rule incl. glass and full doors. Handles removed everywhere. Net = real quantity · Order = net + ${wastePct}% waste ONLY for edge banding, shelf pins and hinges — every other item is ordered at the exact net.</p>
-    <table><thead><tr><th>Category</th><th>Item</th><th>Net</th><th>Order (+${wastePct}%)</th><th>Unit</th><th>Note</th></tr></thead><tbody>${bomTable}</tbody></table>
+    <p class="small">Price estimate: ${escH(formatBomMoney(bomCostTotal, bomCurrency))} for priced lines only. Excludes labor, tax, and overhead.</p>
+    <table><thead><tr><th>Category</th><th>Item</th><th>Net</th><th>Order (+${wastePct}%)</th><th>Unit</th><th>Unit cost</th><th>Extended cost</th><th>Note</th></tr></thead><tbody>${bomTable}</tbody></table>
     <div class="footer"><span>${escH(projName)} - BOM</span><span>Page 4 / 7</span></div>
   </div>
 
@@ -791,10 +813,12 @@ export interface ProjectFileData {
   skipNest?: SkipNestOverrides;
   /** per-part nest-only size overrides — round-tripped with the project file */
   sizeOverride?: SizeOverrides;
+  /** cut-list number and quantity edits — round-tripped with the project file */
+  cutListOverrides?: CutListOverrides;
 }
 
-export function projectJson(cabs: Cabinet[], S: Settings, project?: ProjectInfo, customers?: Customer[], library?: LibraryItem[], grain?: GrainOverrides, rotation?: RotationOverrides, skipNest?: SkipNestOverrides, sizeOverride?: SizeOverrides): string {
-  return JSON.stringify({ version: SETTINGS_VERSION, settings: S, cabinets: cabs, project, customers, library, grain, rotation, skipNest, sizeOverride }, null, 2);
+export function projectJson(cabs: Cabinet[], S: Settings, project?: ProjectInfo, customers?: Customer[], library?: LibraryItem[], grain?: GrainOverrides, rotation?: RotationOverrides, skipNest?: SkipNestOverrides, sizeOverride?: SizeOverrides, cutListOverrides?: CutListOverrides): string {
+  return JSON.stringify({ version: SETTINGS_VERSION, settings: S, cabinets: cabs, project, customers, library, grain, rotation, skipNest, sizeOverride, cutListOverrides }, null, 2);
 }
 
 /**
@@ -820,6 +844,7 @@ export async function readProjectFile(file: File): Promise<ProjectFileData> {
       // skipped parts re-appear in nesting and size edits vanish on reopen
       skipNest: data.skipNest && typeof data.skipNest === "object" ? data.skipNest : {},
       sizeOverride: data.sizeOverride && typeof data.sizeOverride === "object" ? data.sizeOverride : {},
+      cutListOverrides: data.cutListOverrides && typeof data.cutListOverrides === "object" ? data.cutListOverrides : {},
     };
   throw new Error("Invalid project file");
 }

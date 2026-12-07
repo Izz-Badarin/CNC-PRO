@@ -17,6 +17,8 @@ export interface SharePayload {
   skipNest?: unknown;
   /** per-part nest-only size overrides (optional — old links predate it) */
   sizeOverride?: unknown;
+  /** cut-list number and quantity edits (optional — old links predate it) */
+  cutListOverrides?: unknown;
 }
 
 /**

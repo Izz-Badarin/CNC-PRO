@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileDown, FolderDown, Layers, PackageOpen } from "lucide-react";
 import type { Cabinet, PanelItem, PartMaterial, Settings } from "../types";
 import { buildDxf, dxfFileDefs, plyGroupMatch } from "../lib/dxf";
-import { allParts, type GrainOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "../lib/model";
+import { allPartsMerged, type CutListOverrides, type GrainOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "../lib/model";
 import { nestParts } from "../lib/nesting";
 import { downloadRaw } from "../lib/export";
 import { Btn, Empty, Stat } from "../components/ui";
+import { ProductionPreflight } from "../components/ProductionPreflight";
+import { collectProductionIssues, type ProductionIssue } from "../lib/preflight";
 
 const TONE: Record<PartMaterial, "ok" | "warn" | "default"> = {
   plywood: "ok",
@@ -23,6 +25,8 @@ export function DxfTab({
   rotation = {},
   skipNest = {},
   sizeOverride = {},
+  cutListOverrides = {},
+  onNavigateToIssue,
 }: {
   cabinets: Cabinet[];
   settings: Settings;
@@ -32,17 +36,28 @@ export function DxfTab({
   rotation?: RotationOverrides;
   skipNest?: SkipNestOverrides;
   sizeOverride?: SizeOverrides;
+  cutListOverrides?: CutListOverrides;
+  onNavigateToIssue?: (issue: ProductionIssue) => void;
 }) {
   const defs = useMemo(() => dxfFileDefs(settings), [settings]);
   // cut-list manual 90° rotations are part of the input — the DXF nests the
   // rotated pieces exactly as the cut list shows them
   const parts = useMemo(
-    () => allParts(cabinets, settings, grain, panels, rotation, skipNest, sizeOverride),
-    [cabinets, settings, grain, panels, rotation, skipNest, sizeOverride],
+    () => allPartsMerged(cabinets, settings, grain, panels, rotation, skipNest, sizeOverride, cutListOverrides),
+    [cabinets, settings, grain, panels, rotation, skipNest, sizeOverride, cutListOverrides],
   );
   const groups = useMemo(() => nestParts(parts, settings), [parts, settings]);
   const hasOverride = parts.some((p) => p.sizeOverride);
   const [preview, setPreview] = useState<string>("");
+  const [allowInvalidExport, setAllowInvalidExport] = useState(false);
+  const preflightIssues = useMemo(
+    () => collectProductionIssues(cabinets, settings, panels, sizeOverride, grain, rotation, skipNest, cutListOverrides),
+    [cabinets, settings, panels, sizeOverride, grain, rotation, skipNest, cutListOverrides],
+  );
+  const blockingIssues = preflightIssues.filter((issue) => issue.level === "error");
+  const blockingFingerprint = blockingIssues.map((issue) => `${issue.area}:${issue.message}`).join("|");
+  const exportBlocked = blockingIssues.length > 0 && !allowInvalidExport;
+  useEffect(() => setAllowInvalidExport(false), [blockingFingerprint]);
 
   if (cabinets.length === 0 && panels.length === 0) {
     return (
@@ -68,6 +83,10 @@ export function DxfTab({
   };
 
   const doExport = (mat: PartMaterial | null, labels: boolean, matId?: string | null) => {
+    if (exportBlocked) {
+      setPreview("DXF export is blocked by preflight errors. Review the report or explicitly allow export after checking the issues.");
+      return;
+    }
     if (mat === null) {
       let made = 0;
       const skipped: string[] = [];
@@ -110,6 +129,13 @@ export function DxfTab({
         </div>
       )}
       <h2 className="card-h"><FolderDown size={17} className="text-amber-400" /> DXF Export — Flat Layout ({defs.length} files by material)</h2>
+      <ProductionPreflight issues={preflightIssues} onNavigate={onNavigateToIssue} />
+      {blockingIssues.length > 0 && (
+        <label className="mb-3 flex cursor-pointer items-start gap-2 rounded-lg border border-red-400/20 bg-red-400/[0.04] p-2.5 text-[11px] text-red-100">
+          <input type="checkbox" className="chk mt-0.5" checked={allowInvalidExport} onChange={(e) => setAllowInvalidExport(e.target.checked)} />
+          I reviewed the blocking issues and want to export anyway
+        </label>
+      )}
       <div className="mt-3 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.05] px-4 py-3 text-[12.5px] text-cyan-200/90">
         <span className="font-semibold">Layers:</span> CUT · CLAMP_HOLES · SHELF_HOLES · SLIDE_HOLES · DRAWER_GROOVE · SHEET · LABEL
         {settings.bandMarkers !== false ? " · BANDING (edge arrows ON)" : ""}.
@@ -140,21 +166,21 @@ export function DxfTab({
 
       <div className="flex gap-2 mt-5 flex-wrap">
         {defs.map((d) => (
-          <Btn key={d.filename} variant={TONE[d.material]} onClick={() => doExport(d.material, true, d.matId)}>
+          <Btn key={d.filename} variant={TONE[d.material]} disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => doExport(d.material, true, d.matId)}>
             <FileDown size={15} /> {d.title} DXF
           </Btn>
         ))}
-        <Btn onClick={() => doExport(null, true)}>
+        <Btn disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => doExport(null, true)}>
           <Layers size={15} /> All {defs.length} files
         </Btn>
       </div>
       <div className="flex gap-2 mt-2 flex-wrap">
         {defs.map((d) => (
-          <Btn key={d.filename + "nl"} size="sm" variant={TONE[d.material]} onClick={() => doExport(d.material, false, d.matId)}>
+          <Btn key={d.filename + "nl"} size="sm" variant={TONE[d.material]} disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => doExport(d.material, false, d.matId)}>
             {d.title} (no labels)
           </Btn>
         ))}
-        <Btn size="sm" onClick={() => doExport(null, false)}>
+        <Btn size="sm" disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => doExport(null, false)}>
           All {defs.length} (no labels)
         </Btn>
       </div>

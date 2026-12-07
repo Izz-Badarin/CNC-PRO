@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   ClipboardPaste,
@@ -15,11 +15,14 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  RefreshCw,
+  Check,
 } from "lucide-react";
 import type { Cabinet, ColumnSpec, CoverPanel, DrawerSpec, DoorSpec, RowSpec, Settings } from "../types";
 import { AVAILABLE_DRAWER_DEPTHS, duplicateCabinet, HINGE_BRANDS, mkColumn, mkDoor, mkDrawer, nextCopyName, plyMaterialById, plyMaterialsOf, recommendedShelves, resolveDrawerProfile, selectableDrawerProfiles, shelfGap, slideDepthForCabinet, TYPE_META, uid, type LibraryItem } from "../lib/defaults";
-import { boxHeight, carcassDepth, columnFaceWidth, columnHasDrawers, columnLayout, coverPanelDims, coverSpanWidth, doorDims, drawerBank, effectiveHingeCount, generateCabinetParts, isCorner, isNotched, kickH, railShelfYs, stackOn, stackedHeights, validateCabinet } from "../lib/model";
+import { boxHeight, carcassDepth, columnFaceWidth, columnHasDrawers, columnLayout, coverPanelDims, coverSpanWidth, doorDims, drawerBank, drawerSettingsFor, effectiveHingeCount, generateCabinetParts, isCorner, isNotched, kickH, railShelfYs, stackOn, stackedHeights, validateCabinet } from "../lib/model";
 import { assignDrawerProfile } from "../lib/drawerHardware";
+import { appendStackedBox, manualShelfPositions, remainingSectionHeight, removeStackedBox, resizeRowsToTarget, splitColumnIntoRows, splitRowsAcrossBoxes } from "../lib/editCabinet";
 /* English-only labels */
 const L: Record<string, string> = {
   noCabinets: "No cabinets yet",
@@ -62,6 +65,13 @@ import { Btn, Chip, Field, Num } from "../components/ui";
 import { ThreeCanvas } from "../components/ThreeCanvas";
 import { LayerToggles } from "../components/LayerToggles";
 import type { CabinetViewer } from "../three/scene";
+
+const isLastDrawerSelected = (drawers: DrawerSpec[], index: number) =>
+  drawers.some((drawer) => drawer.isLastDrawer !== undefined)
+    ? drawers[index]?.isLastDrawer === true
+    : index === drawers.length - 1;
+const selectLastDrawer = (drawers: DrawerSpec[], id: string, selected: boolean) =>
+  drawers.map((drawer) => ({ ...drawer, isLastDrawer: selected && drawer.id === id }));
 
 const FRONTS = [
   { v: "open", l: "No door" },
@@ -110,6 +120,25 @@ const doorFromFront = (v: string, S: Settings): DoorSpec => {
   const swing: DoorSpec["swing"] = kind === "right" ? "right" : "left";
   return mkDoor(type, { swing, material: mat, mdfThk: S.mdfThk });
 };
+
+function updateDrawerSlides(columns: ColumnSpec[], slideDepthCm: number): ColumnSpec[] {
+  return columns.map((column) => ({
+    ...column,
+    drawers: column.drawers.map((drawer) => ({ ...drawer, slideDepthCm })),
+    ...(column.rows
+      ? { rows: column.rows.map((row) => ({ ...row, columns: updateDrawerSlides(row.columns, slideDepthCm) })) }
+      : {}),
+    ...(column.sub ? { sub: updateDrawerSlides(column.sub, slideDepthCm) } : {}),
+  }));
+}
+
+function hasDrawerSlideDepth(columns: ColumnSpec[], slideDepthCm: number): boolean {
+  return columns.some((column) =>
+    column.drawers.some((drawer) => drawer.slideDepthCm !== slideDepthCm) ||
+    (column.rows ?? []).some((row) => hasDrawerSlideDepth(row.columns, slideDepthCm)) ||
+    (column.sub ?? []).some((sub) => hasDrawerSlideDepth([sub], slideDepthCm)),
+  );
+}
 
 /** divide the row height equally between n drawers (auto split until edited manually).
  *  `slideCm` — slide depth auto-picked from the cabinet's carcass depth (rounds DOWN). */
@@ -162,15 +191,118 @@ export function EditTab({
   setLibrary?: (fn: (l: LibraryItem[]) => LibraryItem[]) => void;
 }) {
   const cab = cabinets.find((c) => c.id === selectedId) ?? cabinets[0] ?? null;
+  useEffect(() => {
+    if (!cab?.isKitchen) return;
+    const slideDepthCm = slideDepthForCabinet(carcassDepth(cab, settings), true);
+    if (!cab.rows.some((row) => hasDrawerSlideDepth(row.columns, slideDepthCm))) return;
+    updateCabinet(cab.id, (current) => ({
+      ...current,
+      rows: current.rows.map((row) => ({ ...row, columns: updateDrawerSlides(row.columns, slideDepthCm) })),
+    }));
+  }, [cab, settings, updateCabinet]);
   const viewer = useRef<CabinetViewer | null>(null);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [drawersOpen, setDrawersOpen] = useState(false);
   const [showDims, setShowDims] = useState(true);
   const [layers, setLayers] = useState<Record<string, boolean>>({});
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [history, setHistory] = useState<{ past: Cabinet[]; future: Cabinet[] }>({ past: [], future: [] });
   /** stacked-boxes view: which box's rows are shown / targeted by Add & Even ("all" = every box) */
   const [boxSel, setBoxSel] = useState<"all" | number>("all");
   const single = useMemo(() => (cab ? [cab] : []), [cab]);
   const issues = useMemo(() => (cab ? validateCabinet(cab, settings) : []), [cab, settings]);
+  const health = useMemo(() => {
+    const errors = issues.filter((v) => v.level === "err").length;
+    const warnings = issues.filter((v) => v.level === "warn").length;
+    if (errors > 0) return { label: "Needs review", tone: "red" as const };
+    if (warnings > 0) return { label: "Watch list", tone: "amber" as const };
+    return { label: "Healthy", tone: "green" as const };
+  }, [issues]);
+  const cloneCabinet = (source: Cabinet): Cabinet => JSON.parse(JSON.stringify(source));
+  const runCabinetUpdate = (mutator: (c: Cabinet) => Cabinet) => {
+    if (!cab) return;
+    const before = cloneCabinet(cab);
+    setHistory((prev) => ({ ...prev, past: [...prev.past, before], future: [] }));
+    updateCabinet(cab.id, mutator);
+  };
+  const undoCabinet = () => {
+    if (!cab || history.past.length === 0) return;
+    const previous = history.past[history.past.length - 1];
+    setHistory((prev) => ({ past: prev.past.slice(0, -1), future: [cloneCabinet(cab), ...prev.future] }));
+    updateCabinet(cab.id, () => cloneCabinet(previous));
+  };
+  const redoCabinet = () => {
+    if (!cab || history.future.length === 0) return;
+    const next = history.future[0];
+    setHistory((prev) => ({ past: [...prev.past, cloneCabinet(cab)], future: prev.future.slice(1) }));
+    updateCabinet(cab.id, () => cloneCabinet(next));
+  };
+  const applyPreset = (preset: "drawers" | "shelves" | "tall" | "split") => {
+    runCabinetUpdate((c) => {
+      const BH = boxHeight(c, settings);
+      const baseColumn = mkColumn({ shelves: preset === "shelves" ? recommendedShelves(BH, settings) : 0 });
+      if (preset === "drawers") {
+        const autoSlide = slideDepthForCabinet(carcassDepth(c, settings), c.isKitchen);
+        return {
+          ...c,
+          isKitchen: c.isKitchen || true,
+          rows: [{ ...c.rows[0], id: uid(), h: BH, columns: [{ ...baseColumn, id: uid(), drawers: splitDrawers(2, BH, [], autoSlide), shelves: 0 }] }],
+        };
+      }
+      if (preset === "tall") {
+        const lower = Math.round(BH * 0.62);
+        return {
+          ...c,
+          rows: [
+            { id: uid(), h: lower, columns: [mkColumn({ shelves: recommendedShelves(lower, settings) })] },
+            { id: uid(), h: BH - lower, columns: [mkColumn({ shelves: recommendedShelves(BH - lower, settings) })] },
+          ],
+        };
+      }
+      if (preset === "split") {
+        const top = Math.round(BH / 2);
+        return {
+          ...c,
+          stack: [top, BH - top],
+          rows: splitRowsAcrossBoxes(c.rows, [top, BH - top]),
+        };
+      }
+      return {
+        ...c,
+        rows: [{ ...c.rows[0], id: uid(), h: BH, columns: [mkColumn({ shelves: recommendedShelves(BH, settings) })] }],
+      };
+    });
+  };
+  const fixRowTotals = () => {
+    setRows((rs) => {
+      if (!stacked) {
+        const n = rs.length || 1;
+        const base = Math.floor(BH / n);
+        return rs.map((r, i) => ({ ...r, h: i === n - 1 ? BH - base * (n - 1) : base }));
+      }
+      const targets = boxView === "all" ? heights.map((_, bi) => boxTargetOf(bi)) : [boxTargetOf(boxView)];
+      const next = [...rs];
+      targets.forEach((target, ti) => {
+        const idx = next.map((r, i) => ((r.box ?? 0) === ti ? i : -1)).filter((i) => i >= 0);
+        if (!idx.length) return;
+        const base = Math.floor(target / idx.length);
+        idx.forEach((i, ki) => {
+          next[i] = { ...next[i], h: ki === idx.length - 1 ? target - base * (idx.length - 1) : base };
+        });
+      });
+      return next;
+    });
+  };
+  const autoFitShelves = () => {
+    setRows((rs) => rs.map((r) => ({
+      ...r,
+      columns: r.columns.map((col) => ({
+        ...col,
+        shelves: Math.max(0, Math.round(recommendedShelves(Math.max(0, r.h - (col.drawers.length ? drawerBank(col, r.h, settings).h : 0)), settings))),
+      })),
+    })));
+  };
   const lang = "en";
 
   if (!cab) return <div className="card p-10 anim-rise text-center text-ink-300">{t(lang, "noCabinets")}</div>;
@@ -187,6 +319,17 @@ export function EditTab({
   const boxSumOf = (bi: number) => cab.rows.filter((r) => (r.box ?? 0) === bi).reduce((a, r) => a + r.h, 0);
   /** clamped view state — falls back to "all" if the selected box no longer exists */
   const boxView: "all" | number = boxSel !== "all" && (boxSel as number) >= Math.max(1, heights.length) ? "all" : boxSel;
+  const appendBoxResult = stacked ? appendStackedBox(cab) : null;
+  const addRowBox = stacked ? (boxView === "all" ? 0 : boxView as number) : 0;
+  const addRowTarget = stacked ? boxTargetOf(addRowBox) : BH;
+  const addRowUsed = stacked ? boxSumOf(addRowBox) : rowSum;
+  const addRowRemaining = remainingSectionHeight(addRowTarget, [addRowUsed]);
+  const addRowDisabled = addRowRemaining < 1;
+  const evenBoxes = stacked ? (boxView === "all" ? heights.map((_, boxIndex) => boxIndex) : [boxView as number]) : [0];
+  const canEvenSplit = evenBoxes.every((boxIndex) => {
+    const count = cab.rows.filter((row) => !stacked || (row.box ?? 0) === boxIndex).length || 1;
+    return (stacked ? boxTargetOf(boxIndex) : BH) >= count;
+  });
 
   const setRows = (fn: (rows: RowSpec[]) => RowSpec[]) => updateCabinet(cab.id, (c) => ({ ...c, rows: fn(c.rows) }));
   const patchCovers = (fn: (cs: CoverPanel[]) => CoverPanel[]) => updateCabinet(cab.id, (c) => ({ ...c, covers: fn(c.covers ?? []) }));
@@ -206,12 +349,29 @@ export function EditTab({
     );
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[500px_minmax(0,1fr)] anim-rise">
-      <div className="space-y-4 max-h-[calc(100vh-170px)] overflow-y-auto pr-1 pb-6">
-        <div className="card p-4">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(420px,500px)_minmax(0,1fr)] anim-rise">
+      <div className="min-w-0 space-y-4 pb-6">
+        <nav aria-label="Edit cabinet sections" className="xl:sticky xl:top-[72px] z-20 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.08] bg-ink-950/95 p-2 shadow-lg backdrop-blur">
+          <span className="px-1 text-[10px] font-semibold uppercase tracking-wide text-ink-500">Jump to</span>
+          <a href="#edit-cabinet-setup" className="shrink-0 rounded-md px-2 py-1.5 text-[11px] text-ink-300 transition-colors hover:bg-white/[0.07] hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">Setup</a>
+          {!isCorner(cab.type) && <a href="#edit-stacked-boxes" className="shrink-0 rounded-md px-2 py-1.5 text-[11px] text-ink-300 transition-colors hover:bg-white/[0.07] hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">Boxes</a>}
+          <a href="#edit-cover-panels" className="shrink-0 rounded-md px-2 py-1.5 text-[11px] text-ink-300 transition-colors hover:bg-white/[0.07] hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">Covers</a>
+          {isNotched(cab.type) && <a href="#edit-notches" className="shrink-0 rounded-md px-2 py-1.5 text-[11px] text-ink-300 transition-colors hover:bg-white/[0.07] hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">Notches</a>}
+          <a href="#edit-sections" className="shrink-0 rounded-md px-2 py-1.5 text-[11px] text-ink-300 transition-colors hover:bg-white/[0.07] hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">Sections</a>
+          {issues.length > 0 && <a href="#edit-validation" className="shrink-0 rounded-md px-2 py-1.5 text-[11px] text-amber-300 transition-colors hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">Review</a>}
+        </nav>
+        <div id="edit-cabinet-setup" className="card scroll-mt-28 p-4">
           {/* large Kitchen Mode toggle sits before the cabinet name field */}
           <button
-            onClick={() => updateCabinet(cab.id, (c) => ({ ...c, isKitchen: !c.isKitchen }))}
+            onClick={() => updateCabinet(cab.id, (c) => {
+              if (c.isKitchen) return { ...c, isKitchen: false };
+              const slideDepthCm = slideDepthForCabinet(carcassDepth(c, settings), true);
+              return {
+                ...c,
+                isKitchen: true,
+                rows: c.rows.map((row) => ({ ...row, columns: updateDrawerSlides(row.columns, slideDepthCm) })),
+              };
+            })}
             className={`mb-4 flex w-full items-center justify-between rounded-xl border px-4 py-3 transition-all ${
               cab.isKitchen
                 ? "border-emerald-400/50 bg-gradient-to-r from-emerald-400/20 to-emerald-500/10 shadow-[0_4px_20px_-8px_rgba(52,211,153,0.6)]"
@@ -224,7 +384,7 @@ export function EditTab({
                 <span className={`block font-display text-[14px] font-bold ${cab.isKitchen ? "text-emerald-200" : "text-ink-200"}`}>
                   {t(lang, "kitchenMode")}
                 </span>
-                <span className="block text-[10.5px] text-ink-400">slides &amp; holes follow each drawer's chosen depth · no hidden drawers</span>
+                <span className="block text-[10.5px] text-ink-400">auto: 450mm at 460–500mm carcass depth, 500mm above · shared hole pattern · no hidden drawers</span>
               </span>
             </span>
             <span
@@ -236,6 +396,23 @@ export function EditTab({
             </span>
           </button>
 
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Chip tone={health.tone}>{health.label}</Chip>
+            <Chip tone={issues.filter((v) => v.level === "err").length > 0 ? "red" : "green"}>{issues.filter((v) => v.level === "err").length} err</Chip>
+            <Chip tone={issues.filter((v) => v.level === "warn").length > 0 ? "amber" : "green"}>{issues.filter((v) => v.level === "warn").length} warn</Chip>
+            <div className="ml-auto flex gap-1.5">
+              <Btn size="sm" variant="ghost" disabled={history.past.length === 0} onClick={undoCabinet}>Undo</Btn>
+              <Btn size="sm" variant="ghost" disabled={history.future.length === 0} onClick={redoCabinet}>Redo</Btn>
+            </div>
+          </div>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Btn size="sm" onClick={() => applyPreset("drawers")}>Preset: drawers</Btn>
+            <Btn size="sm" onClick={() => applyPreset("shelves")}>Preset: shelves</Btn>
+            <Btn size="sm" onClick={() => applyPreset("tall")}>Preset: tall</Btn>
+            <Btn size="sm" onClick={() => applyPreset("split")}>Preset: split</Btn>
+            <Btn size="sm" variant="ok" onClick={fixRowTotals}>Fix totals</Btn>
+            <Btn size="sm" onClick={autoFitShelves}>Auto shelves</Btn>
+          </div>
           <Field label={t(lang, "edit") + " — " + t(lang, "cabinetName")}>
             <div className="flex gap-2">
               <select className="inp flex-1" value={cab.id} onChange={(e) => setSelectedId(e.target.value)}>
@@ -254,24 +431,53 @@ export function EditTab({
               {setLibrary && (
                 <Btn
                   title="Save this cabinet as a reusable template — it goes to the Project tab library, where it can be added to any project"
-                  onClick={() => {
-                    const name = window.prompt("Template name…", `${cab.name} template`);
-                    if (!name || !name.trim()) return; // cancelled
-                    setLibrary((l) => [...l, { id: uid(), name: name.trim(), cabinet: duplicateCabinet(cab, cab.name) }]);
-                  }}
+                  onClick={() => { setTemplateName(`${cab.name} template`); setTemplateOpen(true); }}
                 >
                   <Library size={14} /> Save as template
                 </Btn>
               )}
             </div>
           </Field>
+          {setLibrary && templateOpen && (
+            <form
+              className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.04] p-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const name = templateName.trim();
+                if (!name) return;
+                setLibrary((items) => [...items, { id: uid(), name, cabinet: duplicateCabinet(cab, cab.name) }]);
+                setTemplateOpen(false);
+                setTemplateName("");
+              }}
+            >
+              <input
+                autoFocus
+                className="inp min-w-[180px] flex-1 !py-1.5 text-[12px]"
+                aria-label="Template name"
+                maxLength={80}
+                value={templateName}
+                onChange={(event) => setTemplateName(event.target.value)}
+              />
+              <Btn type="submit" size="sm" variant="ok" disabled={!templateName.trim()}><Check size={12} /> Save template</Btn>
+              <button type="button" className="rounded-lg px-2.5 py-1.5 text-[12px] text-ink-400 hover:bg-white/[0.05] hover:text-ink-100" onClick={() => { setTemplateOpen(false); setTemplateName(""); }}>Cancel</button>
+            </form>
+          )}
           <Field label="Rename this cabinet" className="mt-3">
             <input className="inp" value={cab.name} onChange={(e) => updateCabinet(cab.id, (c) => ({ ...c, name: e.target.value }))} />
           </Field>
           <div className="grid grid-cols-4 gap-3 mt-4">
-            <Field label={t(lang, "width") + " mm"}><Num value={cab.width} onChange={(v) => updateCabinet(cab.id, (c) => ({ ...c, width: v }))} /></Field>
-            <Field label={t(lang, "height") + " mm"}><Num value={cab.height} onChange={(v) => updateCabinet(cab.id, (c) => ({ ...c, height: v }))} /></Field>
-            <Field label={t(lang, "depth") + " mm"}><Num value={cab.depth} onChange={(v) => updateCabinet(cab.id, (c) => ({ ...c, depth: v }))} /></Field>
+            <Field label={t(lang, "width") + " mm"}><Num min={120} value={cab.width} onChange={(v) => updateCabinet(cab.id, (c) => ({ ...c, width: Math.max(120, Math.round(v)) }))} /></Field>
+            <Field label={t(lang, "height") + " mm"}><Num min={120} value={cab.height} onChange={(v) => updateCabinet(cab.id, (c) => ({ ...c, height: Math.max(120, Math.round(v)) }))} /></Field>
+            <Field label={t(lang, "depth") + " mm"}><Num min={50} value={cab.depth} onChange={(v) => updateCabinet(cab.id, (c) => {
+              const depth = Math.max(50, Math.round(v));
+              const updated = { ...c, depth };
+              if (!c.isKitchen) return updated;
+              const nextAutoSlide = slideDepthForCabinet(carcassDepth(updated, settings), true);
+              return {
+                ...updated,
+                rows: updated.rows.map((row) => ({ ...row, columns: updateDrawerSlides(row.columns, nextAutoSlide) })),
+              };
+            })} /></Field>
             <Field label={t(lang, "qty")}><Num value={cab.qty} onChange={(v) => updateCabinet(cab.id, (c) => ({ ...c, qty: Math.max(1, Math.round(v)) }))} /></Field>
           </div>
           <div className="flex items-center gap-2 mt-3 flex-wrap">
@@ -295,7 +501,24 @@ export function EditTab({
                 }`}
               >
                 <span className="flex items-center gap-1.5 text-[12px] text-ink-100">
-                  <input type="checkbox" className="chk" checked={cab[key] !== false} onChange={(e) => updateCabinet(cab.id, (c) => ({ ...c, [key]: e.target.checked }))} />
+                  <input
+                    type="checkbox"
+                    className="chk"
+                    checked={cab[key] !== false}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      updateCabinet(cab.id, (current) => ({
+                        ...current,
+                        [key]: checked,
+                        ...(key === "hasToeKick" ? {
+                          rows: resizeRowsToTarget(
+                            current.rows,
+                            current.height - (checked && TYPE_META[current.type].kick ? settings.kickHeight : 0),
+                          ),
+                        } : {}),
+                      }));
+                    }}
+                  />
                   {label}
                 </span>
                 <span className="text-[10px] text-ink-400 pl-6">{sub}</span>
@@ -365,7 +588,7 @@ export function EditTab({
 
         {/* stacked boxes — separate boxes bolted on top of each other */}
         {!isCorner(cab.type) && (
-          <div className="card p-4">
+          <div id="edit-stacked-boxes" className="card scroll-mt-28 p-4">
             <div className="flex items-center justify-between">
               <h3 className="card-h text-[14px]"><Layers size={15} className="text-amber-400" /> Stacked boxes</h3>
               <Btn
@@ -376,19 +599,8 @@ export function EditTab({
                     if (stackOn(c)) return { ...c, stack: null, rows: c.rows.map((r) => ({ ...r, box: undefined })) };
                     const kickH2 = c.hasToeKick && TYPE_META[c.type].kick ? settings.kickHeight : 0;
                     const stack = [Math.round(c.height / 2), c.height - Math.round(c.height / 2)];
-                    const carcass = stack.map((h, i) => (i === 0 ? h - kickH2 : h));
-                    const bounds: number[] = [];
-                    let a2 = 0;
-                    for (let i = 0; i < carcass.length - 1; i++) {
-                      a2 += carcass[i];
-                      bounds.push(a2);
-                    }
-                    let acc = 0;
-                    const rows = c.rows.map((r) => {
-                      const box = bounds.filter((b) => acc >= b - 0.5).length;
-                      acc += r.h;
-                      return { ...r, box };
-                    });
+                    const boxHeights = stack.map((h, i) => (i === 0 ? Math.max(0, h - kickH2) : h));
+                    const rows = splitRowsAcrossBoxes(c.rows, boxHeights);
                     return { ...c, stack, rows };
                   })
                 }
@@ -427,19 +639,20 @@ export function EditTab({
                         />
                         <span className="text-[11px] text-ink-500">mm</span>
                         {bi === 0 && cab.hasToeKick && <Chip>incl. {settings.kickHeight}mm kick</Chip>}
-                        {isLast && !isLast === false && <span className="text-[10px] text-ink-500">auto</span>}
+                        {isLast && <span className="text-[10px] text-ink-500">auto</span>}
                         <Chip tone={Math.abs(bsum - target) < 1 ? "green" : "amber"}>rows {Math.round(bsum)}/{Math.round(target)}</Chip>
                         {stackedHeights(cab).length > 2 && (
                           <Btn
                             size="sm"
                             variant="danger"
                             className="ml-auto"
+                            title="Remove this box and merge its rows into the box below"
                             onClick={() => {
-                              const arr = stackedHeights(cab).filter((_, i) => i !== bi);
-                              updateCabinet(cab.id, (c) => ({ ...c, stack: arr }));
-                              setRows((rs) =>
-                                rs.map((r) => ((r.box ?? 0) === bi ? { ...r, box: 0 } : (r.box ?? 0) > bi ? { ...r, box: (r.box ?? 0) - 1 } : r)),
-                              );
+                              const result = removeStackedBox(cab, bi);
+                              if (result.cabinet) {
+                                updateCabinet(cab.id, () => result.cabinet!);
+                                setBoxSel("all");
+                              }
                             }}
                           >
                             <Trash2 size={11} />
@@ -450,19 +663,21 @@ export function EditTab({
                   })}
                 </div>
                 {stackedHeights(cab).length < 5 && (
-                  <Btn
-                    size="sm"
-                    className="mt-2"
-                    onClick={() => {
-                      const arr = [...stackedHeights(cab)];
-                      const take = Math.round(arr[arr.length - 1] / 2);
-                      arr[arr.length - 1] -= take;
-                      setRows((rs) => rs.map((r) => ({ ...r, box: Math.min(r.box ?? 0, arr.length - 1) })));
-                      updateCabinet(cab.id, (c) => ({ ...c, stack: [...arr, take] }));
-                    }}
-                  >
-                    <Plus size={13} /> Add box
-                  </Btn>
+                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    <Btn
+                      size="sm"
+                      disabled={!appendBoxResult?.cabinet}
+                      title={appendBoxResult?.reason ?? "Move the final section into a new top box while preserving section heights."}
+                      onClick={() => {
+                        if (!appendBoxResult?.cabinet) return;
+                        updateCabinet(cab.id, () => appendBoxResult.cabinet!);
+                        setBoxSel("all");
+                      }}
+                    >
+                      <Plus size={13} /> Add box
+                    </Btn>
+                    {appendBoxResult?.reason && <span className="text-[10.5px] text-ink-500">{appendBoxResult.reason}</span>}
+                  </div>
                 )}
               </>
             ) : (
@@ -536,7 +751,7 @@ export function EditTab({
         )}
 
         {/* ---- cover panels (L / R / T / B) ---- */}
-        <div className="card p-4">
+        <div id="edit-cover-panels" className="card scroll-mt-28 p-4">
           <h3 className="card-h text-[14px]"><Layers size={15} className="text-amber-400" /> Cover panels</h3>
           <p className="hint mt-1">
             Decorative finish panels attached OUTSIDE the cabinet — full height (floor → top) and full depth (front → back) by
@@ -654,7 +869,7 @@ export function EditTab({
         </div>
 
         {isNotched(cab.type) && (
-          <div className="card p-4">
+          <div id="edit-notches" className="card scroll-mt-28 p-4">
             <h3 className="card-h text-[14px]">◱ {cab.type} notch — side panel cut-outs</h3>
             <p className="hint mt-1">
               {cab.type === "L"
@@ -679,7 +894,7 @@ export function EditTab({
           </div>
         )}
 
-        <div className="card p-4">
+        <div id="edit-sections" className="card scroll-mt-28 p-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="card-h text-[14px]"><Rows3 size={15} className="text-amber-400" /> {t(lang, "rows")}</h3>
             <div className="flex gap-1.5 flex-wrap items-center">
@@ -692,7 +907,8 @@ export function EditTab({
               )}
               <Btn
                 size="sm"
-                title="Split rows evenly (per box on stacked cabinets)"
+                disabled={!canEvenSplit}
+                title={!canEvenSplit ? "There is not enough height to give each section at least 1mm." : "Split rows evenly (per box on stacked cabinets)"}
                 onClick={() =>
                   setRows((rs) => {
                     if (!stacked) {
@@ -722,13 +938,12 @@ export function EditTab({
               <Btn
                 size="sm"
                 variant="ok"
-                title={stacked ? "Add a section to the selected box — sized to fill that box's remaining height" : "Add a section"}
+                disabled={addRowDisabled}
+                title={addRowDisabled ? "This box has no remaining height for another section." : stacked ? `Add a section to the selected box — ${Math.round(addRowRemaining)}mm remaining` : "Add a section"}
                 onClick={() =>
                   setRows((rs) => {
-                    if (!stacked) return [...rs, { id: uid(), h: Math.max(100, BH - rowSum), columns: [mkColumn({ shelves: 1 })] }];
-                    const bi = boxView === "all" ? 0 : (boxView as number);
-                    const sum = rs.filter((r) => (r.box ?? 0) === bi).reduce((a, r) => a + r.h, 0);
-                    return [...rs, { id: uid(), h: Math.max(100, boxTargetOf(bi) - sum), box: bi, columns: [mkColumn({ shelves: 1 })] }];
+                    if (!stacked) return [...rs, { id: uid(), h: addRowRemaining, columns: [mkColumn({ shelves: 1 })] }];
+                    return [...rs, { id: uid(), h: addRowRemaining, box: addRowBox, columns: [mkColumn({ shelves: 1 })] }];
                   })
                 }
               >
@@ -765,7 +980,7 @@ export function EditTab({
                     <span className="font-mono text-[11px] text-ink-400 w-8">
                       {stacked ? `R${cab.rows.filter((x) => (x.box ?? 0) === (r.box ?? 0)).indexOf(r) + 1}` : `R${ri + 1}`}
                     </span>
-                    <div className="w-[92px]"><Num value={r.h} onChange={(v) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, h: v } : x)))} /></div>
+                    <div className="w-[92px]"><Num min={1} value={r.h} onChange={(v) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, h: Math.max(1, v) } : x)))} /></div>
                     <span className="text-[11px] text-ink-500">mm tall</span>
                     {stackOn(cab) && (
                       <select
@@ -780,9 +995,24 @@ export function EditTab({
                       </select>
                     )}
                     <Chip>gap {Math.round(shelfGap(r.h, Math.max(1, r.columns[0]?.shelves ?? 0), settings))}mm</Chip>
-                    <Btn size="sm" className="ml-auto" onClick={() => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, columns: [...x.columns, mkColumn({ shelves: 1 })] } : x)))}>
+                    <Btn size="sm" onClick={() => setRows((rs) => rs.map((x) => x.id === r.id ? { ...x, columns: [...x.columns, mkColumn({ shelves: 1 })] } : x))}>
                       <Columns3 size={13} /> {t(lang, "addColumn")}
                     </Btn>
+                    <Btn size="sm" variant="default" title="Duplicate this row" onClick={() => setRows((rs) => {
+                      const index = rs.findIndex((x) => x.id === r.id);
+                      if (index < 0) return rs;
+                      const duplicate = {
+                        ...r,
+                        id: uid(),
+                        columns: r.columns.map((c) => ({
+                          ...c,
+                          id: uid(),
+                          drawers: c.drawers.map((d) => ({ ...d, id: uid() })),
+                          rows: c.rows ? c.rows.map((sr) => ({ ...sr, id: uid(), columns: sr.columns.map((sc) => ({ ...sc, id: uid(), drawers: sc.drawers.map((d2) => ({ ...d2, id: uid() })) })) })) : undefined,
+                        })),
+                      };
+                      return [...rs.slice(0, index + 1), duplicate, ...rs.slice(index + 1)];
+                    })}><Copy size={11} /> duplicate</Btn>
                     <Btn size="sm" variant="danger" onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))}><Trash2 size={13} /></Btn>
                   </div>
 
@@ -821,7 +1051,7 @@ export function EditTab({
         </div>
 
         {issues.length > 0 && (
-          <div className="card p-4 border-amber-500/20">
+          <div id="edit-validation" className="card scroll-mt-28 p-4 border-amber-500/20">
             <h3 className="card-h text-[13px] text-amber-300">Validation</h3>
             <ul className="mt-2 space-y-1.5">
               {issues.map((v, i) => (
@@ -835,7 +1065,7 @@ export function EditTab({
         )}
       </div>
 
-      <div className="card p-4 min-w-0 xl:sticky xl:top-[120px] h-fit">
+      <div className="card p-4 min-w-0 xl:sticky xl:top-[84px] h-fit">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="card-h text-[14px]"><PencilRuler size={15} className="text-amber-400" /> {cab.name} — 360°</h3>
           <div className="flex gap-1.5">
@@ -845,8 +1075,21 @@ export function EditTab({
           </div>
         </div>
         <p className="hint mt-1.5">Drag = rotate · Scroll = zoom · Right-drag = pan</p>
-        <div className="mt-3 h-[430px] rounded-xl overflow-hidden border border-white/[0.07] bg-[#0a0f18]">
-          <ThreeCanvas cabinets={single} settings={settings} showDims={showDims} doorsOpen={doorsOpen} drawersOpen={drawersOpen} onReady={(v) => (viewer.current = v)} />
+        <div className="mt-3">
+          <div className="resize-y overflow-auto rounded-xl border border-white/[0.07] bg-[#0a0f18] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <div className="relative h-[clamp(360px,58vh,700px)] min-h-[360px] w-full">
+              <ThreeCanvas
+                cabinets={single}
+                settings={settings}
+                quality="light"
+                showDims={showDims}
+                doorsOpen={doorsOpen}
+                drawersOpen={drawersOpen}
+                onReady={(v) => (viewer.current = v)}
+                className="h-full w-full"
+              />
+            </div>
+          </div>
         </div>
         <div className="flex items-center gap-2 mt-3 flex-wrap">
           <Btn size="sm" variant={doorsOpen ? "ok" : "default"} onClick={() => setDoorsOpen(!doorsOpen)}>
@@ -916,6 +1159,7 @@ function ColumnEditor({
   const bank = drawerBank(col, r.h, settings);
   const aboveBank = col.drawerAlign !== "top";
   const shelfZoneH = Math.max(0, aboveBank ? r.h - bank.y - bank.h : bank.y);
+  const manualShelfYs = manualShelfPositions(shelfZoneH, col.shelves, col.shelfPositions ?? []);
   const shelfGapNow = col.shelves > 0 ? Math.round(shelfGap(shelfZoneH, col.shelves, settings)) : 0;
   // door W×H (rule F) + auto hinge count (rule E) — same math as the model
   const BH = boxHeight(cab, settings);
@@ -928,7 +1172,7 @@ function ColumnEditor({
   const railMode = col.railShelfMode ?? "auto";
   const autoRailYs = col.railShelf ? railShelfYs({ ...col, railShelfMode: "auto" }, settings, r.h) : [];
   const manualRailCount = Math.max(1, Math.round(col.railShelfCount ?? (col.shelfPositions?.length || 1)));
-  const manualRailYs = (col.shelfPositions ?? []).slice(0, manualRailCount);
+  const manualRailYs = manualShelfPositions(Math.max(0, r.h - railH), manualRailCount, (col.shelfPositions ?? []).slice(0, manualRailCount));
   return (
     <div className="rounded-lg border border-white/[0.06] bg-ink-850/70 p-2.5">
       <div className="flex items-center gap-2 flex-wrap">
@@ -938,7 +1182,7 @@ function ColumnEditor({
           <Num className="!w-[74px] !py-1 !px-2" value={col.width} onChange={(v) => patchCol(r.id, col.id, { width: Math.max(0, v) })} />
         </label>
         <Chip>{Math.round(lay?.w ?? 0)}mm</Chip>
-        <select className="inp !w-[112px] !py-1 text-[12px]" value={frontOf(col)}
+        <select className="inp !w-[112px] !py-1 text-[12px]" value={frontOf(col)} disabled={isSplit} title={isSplit ? "Section contents are managed by its nested rows below" : undefined}
           onChange={(e) => {
             const v = e.target.value;
             if (v === "fixed") {
@@ -965,17 +1209,9 @@ function ColumnEditor({
           <span className="px-1.5 text-[10.5px] text-ink-400">Split</span>
           <button
             title="Split this section into stacked rows"
-            onClick={() =>
-              patchCol(r.id, col.id, {
-                rows:
-                  (col.rows ?? []).length > 0
-                    ? [...(col.rows ?? []), { id: uid(), h: 100, columns: [mkColumn()] }]
-                    : [
-                        { id: uid(), h: 100, columns: [mkColumn()] },
-                        { id: uid(), h: 100, columns: [mkColumn()] },
-                      ],
-              })
-            }
+            onClick={() => patchCol(r.id, col.id, (col.rows ?? []).length > 0
+              ? { rows: [...(col.rows ?? []), { id: uid(), h: 100, columns: [mkColumn()] }] }
+              : splitColumnIntoRows(col, uid))}
             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-ink-200 transition-all hover:bg-amber-glow hover:text-ink-950"
           >
             <Rows3 size={11} /> by row{col.rows?.length ? ` (${col.rows.length})` : ""}
@@ -1040,10 +1276,17 @@ function ColumnEditor({
             </Chip>
           </div>
           <p className="text-[10.5px] text-sky-300/85 leading-snug">
-            Slide holes are laid out <b>from the bank bottom</b> — Y offset is measured from the bottom of the drawer bank (auto:
-            first {settings.drawerHoleYStart}mm, then +{settings.drawerHoleYStep}mm). You can override it per drawer.
+            Slide holes are laid out <b>from the bank bottom</b> — Y offset is measured from the bottom of the drawer bank.
+            {cab.isKitchen
+              ? " The checked “Last” drawer uses the final-drawer offset; uncheck it to calculate that drawer in the regular sequence."
+              : ` Auto: first ${settings.drawerHoleYStart}mm, then +${settings.drawerHoleYStep}mm. You can override it per drawer.`}
           </p>
-          {col.drawers.map((d, di) => (
+          {col.drawers.map((d, di) => {
+            const effectiveDrawerSettings = drawerSettingsFor(d, settings, cab.isKitchen);
+            const boxBackDeduct = d.boxBackDeductOverride ?? effectiveDrawerSettings.drawerBoxBackDeduct;
+            const boxDepthFix = d.boxDepthFixOverride ?? effectiveDrawerSettings.drawerBoxDepthFix;
+            const duplicateDrawer = () => patchCol(r.id, col.id, { drawers: [...col.drawers, { ...d, id: uid(), frontHeight: d.frontHeight, isLastDrawer: undefined, yOffset: d.yOffset, holePatternX: d.holePatternX ? [...d.holePatternX] : undefined }] });
+            return (
             <div key={d.id} className="flex items-center gap-1.5 text-[11px] text-ink-300 flex-wrap">
               <span className="font-mono text-ink-500 w-4">{di + 1}</span>
               <Num className="!w-[72px] !py-1 !px-2" value={d.frontHeight} onChange={(v) => patchDrawer(r.id, col.id, d.id, { frontHeight: v })} />
@@ -1053,46 +1296,74 @@ function ColumnEditor({
                   {t(lang, "hidden")}
                 </label>
               )}
+              {cab.isKitchen && (
+                <label
+                  className={`flex items-center gap-1 cursor-pointer rounded-md border px-1.5 py-0.5 ${
+                    isLastDrawerSelected(col.drawers, di) ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-white/[0.07]"
+                  }`}
+                  title="Use the kitchen final-drawer hole offset for this drawer. Selecting it makes other drawers use the regular sequence."
+                >
+                  <input
+                    type="checkbox"
+                    className="chk !h-3 !w-3"
+                    checked={isLastDrawerSelected(col.drawers, di)}
+                    onChange={(e) => patchCol(r.id, col.id, { drawers: selectLastDrawer(col.drawers, d.id, e.target.checked) })}
+                  />
+                  Last drawer
+                </label>
+              )}
               <select
                 className="inp !w-[86px] !py-1 !px-1.5 text-[11px]"
-                value={d.slideDepthCm}
+                value={cab.isKitchen ? autoSlideCm : d.slideDepthCm}
                 onChange={(e) => patchDrawer(r.id, col.id, d.id, { slideDepthCm: parseInt(e.target.value) })}
-                title={cab.isKitchen ? "Kitchen drawer slide depth — the X hole pattern follows this depth" : "Slide depth — the X hole pattern follows this depth"}
+                disabled={cab.isKitchen}
+                title={cab.isKitchen ? "Kitchen slide length is automatic from carcass depth (460–500mm: 450mm; over 500mm: 500mm)" : "Slide depth — the X hole pattern follows this depth"}
               >
                 {AVAILABLE_DRAWER_DEPTHS.map((cm) => <option key={cm} value={cm}>{cm * 10}mm</option>)}
               </select>
-              {/* slide HARDWARE brand → model for THIS drawer. Empty = the project
-                  default profile from Settings → Drawer hardware. */}
+              {/* slide HARDWARE brand → model for THIS drawer. Empty = per-length
+                  Settings → Drilling pattern. */}
               {(() => {
-                const prof = d.profileSnapshot?.id === d.profileId && d.profileSnapshot ? d.profileSnapshot : resolveDrawerProfile(d.profileId, settings);
-                const pat = prof.holePatterns[String(Math.round(d.slideDepthCm))];
+                const prof = d.profileId
+                  ? settings.drawerProfiles?.find((profile) => profile.id === d.profileId)
+                    ?? (d.profileSnapshot?.id === d.profileId ? d.profileSnapshot : resolveDrawerProfile(d.profileId, settings))
+                  : undefined;
+                const slideLength = Math.round(d.slideDepthCm);
+                const lengthKey = String(cab.isKitchen && (slideLength === 45 || slideLength === 50) ? 50 : slideLength);
+                const pat = prof
+                  ? prof.parametersByLength?.[lengthKey]?.holePatternX ?? prof.holePatterns[lengthKey]
+                  : settings.slideHolePatterns?.[lengthKey];
                 const opts = selectableDrawerProfiles(settings.drawerProfiles ?? []);
-                if (d.profileId && !opts.some((p) => p.id === d.profileId)) opts.push(prof);
+                if (d.profileId && prof && !opts.some((p) => p.id === d.profileId)) opts.push(prof);
                 const missing = !!d.profileId && (!pat || !pat.length);
                 return (
-                  <select
-                    className={`inp !w-[170px] !py-1 !px-1.5 text-[11px] ${missing ? "!border-amber-400/60" : ""}`}
-                    value={d.profileId ?? ""}
-                    onChange={(e) =>
-                      patchDrawer(r.id, col.id, d.id, assignDrawerProfile(e.target.value, settings))
-                    }
-                    title={
-                      `${prof.brand} ${prof.model}${prof.verified ? "" : " (UNVERIFIED)"}\n` +
-                      `Hole X for ${Math.round(d.slideDepthCm * 10)}mm: ${pat?.length ? pat.join(", ") : "no pattern — falls back to Settings → Drilling"}\n` +
-                      (prof.source ? `Source: ${prof.source}\n` : "") +
-                      (prof.notes ?? "")
-                    }
-                  >
-                    <option value="">Legacy · Settings drilling table</option>
-                    {opts.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.brand} · {p.model}{p.verified ? "" : " ⚠"}
-                      </option>
-                    ))}
-                  </select>
+                  <>
+                    <select
+                      className={`inp !w-[170px] !py-1 !px-1.5 text-[11px] ${missing ? "!border-amber-400/60" : ""}`}
+                      value={d.profileId ?? ""}
+                      onChange={(e) =>
+                        patchDrawer(r.id, col.id, d.id, assignDrawerProfile(e.target.value, settings))
+                      }
+                      title={
+                        prof
+                          ? `${prof.brand} ${prof.model}${prof.verified ? "" : " (UNVERIFIED)"}\n` +
+                            `Hole X for ${Math.round(d.slideDepthCm * 10)}mm: ${pat?.length ? pat.join(", ") : "no pattern — falls back to Settings → Drilling"}\n` +
+                            (prof.source ? `Source: ${prof.source}\n` : "") +
+                            (prof.notes ?? "")
+                          : `Legacy Settings drilling table\nHole X for ${Math.round(d.slideDepthCm * 10)}mm: ${pat?.length ? pat.join(", ") : "no pattern"}`
+                      }
+                    >
+                      <option value="">Legacy · Settings drilling table</option>
+                      {opts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.brand} · {p.model}{p.verified ? "" : " ⚠"}
+                        </option>
+                      ))}
+                    </select>
+                  </>
                 );
               })()}
-              {cab.isKitchen && <Chip tone="green">{d.slideDepthCm * 10}mm</Chip>}
+              {cab.isKitchen && <Chip tone="green">Auto {autoSlideCm * 10}mm</Chip>}
               {/* per-drawer slide-hole X override (mm from the front edge,
                   comma-separated) — empty = follow the slide-depth pattern */}
               <input
@@ -1106,7 +1377,25 @@ function ColumnEditor({
                   patchDrawer(r.id, col.id, d.id, { holePatternX: vals.length ? vals : undefined });
                   e.target.value = vals.length ? vals.join(", ") : "";
                 }}
-                title={`Custom slide-hole X positions in mm from the front edge (e.g. 39, 71, 225, 417) — empty uses the ${Math.round(d.slideDepthCm * 10)}mm slide pattern`}
+                title={`Custom slide-hole X positions in mm from the front edge (e.g. 39, 71, 167, 263) — empty uses the ${Math.round(d.slideDepthCm * 10)}mm slide pattern`}
+              />
+              <input
+                type="number"
+                className="inp !w-[74px] !py-1 !px-1.5 text-[11px]"
+                aria-label={`Drawer ${di + 1} box back deduction in millimeters`}
+                title={`Per-drawer override. Blank inherits ${boxBackDeduct}mm from the selected slide profile or Settings.`}
+                placeholder={String(boxBackDeduct)}
+                value={d.boxBackDeductOverride ?? ""}
+                onChange={(e) => patchDrawer(r.id, col.id, d.id, { boxBackDeductOverride: e.target.value === "" ? undefined : Math.round(Number(e.target.value)) })}
+              />
+              <input
+                type="number"
+                className="inp !w-[74px] !py-1 !px-1.5 text-[11px]"
+                aria-label={`Drawer ${di + 1} box depth offset in millimeters`}
+                title={`Per-drawer override. Blank inherits ${boxDepthFix}mm from the selected slide profile or Settings.`}
+                placeholder={String(boxDepthFix)}
+                value={d.boxDepthFixOverride ?? ""}
+                onChange={(e) => patchDrawer(r.id, col.id, d.id, { boxDepthFixOverride: e.target.value === "" ? undefined : Math.round(Number(e.target.value)) })}
               />
               {/* MDF fronts are opt-in for EVERY drawer (hidden or not) */}
               <label
@@ -1123,15 +1412,46 @@ function ColumnEditor({
                 />
                 Front MDF
               </label>
+              <Btn size="sm" title="Duplicate this drawer" onClick={duplicateDrawer}><Copy size={11} /></Btn>
               <Btn size="sm" variant="danger" onClick={() => patchCol(r.id, col.id, { drawers: col.drawers.filter((x) => x.id !== d.id) })}><Trash2 size={11} /></Btn>
             </div>
-          ))}
+            );
+          })}
           <div className="flex items-center justify-between pt-0.5 gap-2 flex-wrap">
-            <Btn size="sm" onClick={() => patchCol(r.id, col.id, { drawers: splitDrawers(col.drawers.length + 1, r.h, col.drawers, autoSlideCm) })}>
-              <Plus size={11} /> {t(lang, "drawer")}
-            </Btn>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Btn size="sm" title="Add another drawer and keep the current bank balanced" onClick={() => patchCol(r.id, col.id, { drawers: splitDrawers(col.drawers.length + 1, r.h, col.drawers, autoSlideCm) })}>
+                <Plus size={11} /> {t(lang, "drawer")}
+              </Btn>
+              <Btn
+                size="sm"
+                title="Duplicate the drawer above"
+                onClick={() => {
+                  const source = col.drawers[col.drawers.length - 1];
+                  if (!source) return;
+                  patchCol(r.id, col.id, {
+                    drawers: [
+                      ...col.drawers,
+                      {
+                        ...source,
+                        id: uid(),
+                        frontHeight: source.frontHeight,
+                        isLastDrawer: undefined,
+                        yOffset: source.yOffset,
+                        holePatternX: source.holePatternX ? [...source.holePatternX] : undefined,
+                        profileSnapshot: source.profileSnapshot ? { ...source.profileSnapshot } : undefined,
+                      },
+                    ],
+                  });
+                }}
+              >
+                <Copy size={11} /> duplicate
+              </Btn>
+            </div>
             <Btn size="sm" title="Divide the row height equally" onClick={() => patchCol(r.id, col.id, { drawers: splitDrawers(col.drawers.length, r.h, col.drawers, autoSlideCm) })}>
               <ArrowDownUp size={11} /> {t(lang, "even")}
+            </Btn>
+            <Btn size="sm" title="Reset drawer heights to the current section size" onClick={() => patchCol(r.id, col.id, { drawers: col.drawers.map((d, index) => ({ ...d, frontHeight: Math.max(40, Math.round(r.h / Math.max(1, col.drawers.length || 1))), id: index === 0 ? d.id : uid() })) })}>
+              <RefreshCw size={11} /> reset
             </Btn>
             <Chip tone={Math.abs(col.drawers.reduce((a, d) => a + d.frontHeight, 0) - r.h) < 20 ? "green" : "amber"}>
               {t(lang, "sum")} {Math.round(col.drawers.reduce((a, d) => a + d.frontHeight, 0))}/{Math.round(r.h)}
@@ -1148,20 +1468,28 @@ function ColumnEditor({
             <Seg
               options={[{ v: "auto", l: "Auto" }, { v: "manual", l: "Manual Y" }]}
               value={col.shelfMode ?? "auto"}
-              onChange={(v) => patchCol(r.id, col.id, { shelfMode: v as ColumnSpec["shelfMode"] })}
+              onChange={(v) =>
+                patchCol(r.id, col.id, {
+                  shelfMode: v as ColumnSpec["shelfMode"],
+                  shelfPositions:
+                    v === "manual"
+                      ? manualShelfPositions(shelfZoneH, col.shelves, col.shelfPositions ?? [])
+                      : col.shelfPositions ?? [],
+                })
+              }
             />
             <Chip tone="green">{col.shelves > 1 ? `${col.shelves} shelves` : "1 shelf"} · zone {Math.round(shelfZoneH)}mm</Chip>
           </div>
           {(col.shelfMode ?? "auto") === "manual" && (
             <div className="space-y-1">
-              {(col.shelfPositions ?? []).slice(0, col.shelves).map((y, yi) => (
+              {manualShelfYs.slice(0, col.shelves).map((y, yi) => (
                 <div key={yi} className="flex items-center gap-1.5 text-[11px] text-ink-300">
                   <span className="font-mono text-ink-500 w-4">{yi + 1}</span>
                   <Num
                     className="!w-[72px] !py-1 !px-2"
                     value={y}
                     onChange={(v) => {
-                      const arr = [...(col.shelfPositions ?? Array(col.shelves).fill(0))];
+                      const arr = manualShelfPositions(shelfZoneH, col.shelves, col.shelfPositions ?? []);
                       arr[yi] = Math.max(0, Math.min(Math.round(v), Math.round(shelfZoneH)));
                       patchCol(r.id, col.id, { shelfPositions: arr });
                     }}
@@ -1169,12 +1497,12 @@ function ColumnEditor({
                   <span className="text-ink-500">mm from bottom</span>
                   <span className="text-[9.5px] text-ink-600" title="Y is measured to the CENTER of the middle shelf-pin hole (the row of 3 holes)">(Y = middle hole center)</span>
                   <Btn size="sm" variant="ghost" title="Place at top" onClick={() => {
-                    const arr = [...(col.shelfPositions ?? Array(col.shelves).fill(0))];
+                    const arr = manualShelfPositions(shelfZoneH, col.shelves, col.shelfPositions ?? []);
                     arr[yi] = Math.round(shelfZoneH);
                     patchCol(r.id, col.id, { shelfPositions: arr });
                   }}>▲ top</Btn>
                   <Btn size="sm" variant="ghost" title="Place at bottom" onClick={() => {
-                    const arr = [...(col.shelfPositions ?? Array(col.shelves).fill(0))];
+                    const arr = manualShelfPositions(shelfZoneH, col.shelves, col.shelfPositions ?? []);
                     arr[yi] = 0;
                     patchCol(r.id, col.id, { shelfPositions: arr });
                   }}>▼ bottom</Btn>
@@ -1579,11 +1907,28 @@ function ColumnEditor({
                             {t(lang, "hidden")}
                           </label>
                         )}
+                        {cab.isKitchen && (
+                          <label
+                            className={`flex items-center gap-1 cursor-pointer rounded-md border px-1.5 py-0.5 ${
+                              isLastDrawerSelected(sub.drawers, di) ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-white/[0.07]"
+                            }`}
+                            title="Use the kitchen final-drawer hole offset for this drawer. Selecting it makes other drawers use the regular sequence."
+                          >
+                            <input
+                              type="checkbox"
+                              className="chk !h-3 !w-3"
+                              checked={isLastDrawerSelected(sub.drawers, di)}
+                              onChange={(e) => setSub({ drawers: selectLastDrawer(sub.drawers, d.id, e.target.checked) })}
+                            />
+                            Last drawer
+                          </label>
+                        )}
                         <select
                           className="inp !w-[80px] !py-1 !px-1.5 text-[11px]"
-                          value={d.slideDepthCm}
+                          value={cab.isKitchen ? autoSlideCm : d.slideDepthCm}
                           onChange={(e) => setSub({ drawers: sub.drawers.map((x) => (x.id === d.id ? { ...x, slideDepthCm: parseInt(e.target.value) } : x)) })}
-                          title="Slide depth — the X hole pattern follows this depth"
+                          disabled={cab.isKitchen}
+                          title={cab.isKitchen ? "Kitchen slide length is automatic from carcass depth (460–500mm: 450mm; over 500mm: 500mm)" : "Slide depth — the X hole pattern follows this depth"}
                         >
                           {AVAILABLE_DRAWER_DEPTHS.map((cm) => <option key={cm} value={cm}>{cm * 10}mm</option>)}
                         </select>

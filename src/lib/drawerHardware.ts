@@ -1,7 +1,7 @@
 import type { DrawerSpec, Settings } from "../types";
 import { profileSignature, resolveDrawerProfile } from "./defaults";
 
-/** Freeze hardware geometry, including inherited deductions, at explicit selection. */
+/** Assign a live hardware profile and retain a recovery copy in case it is removed. */
 export function assignDrawerProfile(id: string, settings: Settings): Pick<DrawerSpec, "profileId" | "profileSnapshot" | "pinnedProfileId" | "pinnedProfileSig"> {
   if (!id) return { profileId: undefined, profileSnapshot: undefined, pinnedProfileId: undefined, pinnedProfileSig: undefined };
   const profile = resolveDrawerProfile(id, settings);

@@ -19,8 +19,11 @@ import {
   AlertTriangle,
   LogOut,
   UserRound,
+  Cpu,
+  ChevronDown,
 } from "lucide-react";
 import type { Cabinet, ColumnSpec, Customer, PanelItem, ProjectInfo, Settings, User } from "./types";
+import { normalizeBomCurrency, sanitizeBomUnitCosts } from "./lib/bomCosting";
 import {
   DEFAULT_SETTINGS,
   PROJECT_TYPES,
@@ -34,11 +37,13 @@ import {
   nextCopyName,
   type LibraryItem,
 } from "./lib/defaults";
-import { allParts, drillOps, type GrainOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "./lib/model";
+import { allParts, drillOps, type CutListOverrides, type GrainOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "./lib/model";
 import { download, readProjectFile } from "./lib/export";
 import { buildShareUrl, clearShareParam, decodeProject, shareParamFromUrl } from "./lib/share";
 import { findLatestPersistedKey, loadRaw, saveRaw, rotateBackups, idbSet, idbGet, storageInfo, safeParse, listBackups } from "./lib/storage";
 import { createUser, deleteUser, ensureActiveUser, listUsers, renameUser, setActiveUserId, userStorageKey } from "./lib/users";
+import { collectProductionIssues, summarizeProductionIssues, type ProductionIssue } from "./lib/preflight";
+import { useDebounced } from "./lib/useDebounced";
 import { Btn } from "./components/ui";
 import { OfflineBadge } from "./components/OfflineBadge";
 import { UserSelectModal, SKIP_USER_GATE_KEY } from "./components/UserSelectModal";
@@ -49,12 +54,15 @@ import { View2DTab } from "./tabs/View2DTab";
 import { CutListTab } from "./tabs/CutListTab";
 import { NestingTab } from "./tabs/NestingTab";
 import { DrillTab } from "./tabs/DrillTab";
+import { CncTab } from "./tabs/CncTab";
 import { DxfTab } from "./tabs/DxfTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import { BomTab } from "./tabs/BomTab";
 import { PlanTab } from "./tabs/PlanTab";
 
-type TabId = "project" | "edit" | "view3d" | "view2d" | "plan" | "cut" | "nest" | "drill" | "dxf" | "bom" | "settings";
+type TabId = "project" | "edit" | "view3d" | "view2d" | "plan" | "cut" | "nest" | "drill" | "cnc" | "dxf" | "bom" | "settings";
+
+const EMPTY_PANELS: PanelItem[] = [];
 
 const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: "project", label: "Project", icon: <LayoutList size={15} /> },
@@ -65,6 +73,7 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: "cut", label: "Cut List", icon: <LayoutList size={15} /> },
   { id: "nest", label: "Nesting", icon: <Package size={15} /> },
   { id: "drill", label: "Drilling", icon: <Crosshair size={15} /> },
+  { id: "cnc", label: "CNC Sim", icon: <Cpu size={15} /> },
   { id: "dxf", label: "DXF Export", icon: <FolderDown size={15} /> },
   { id: "bom", label: "BOM / Hardware", icon: <Package size={15} /> },
   { id: "settings", label: "Settings", icon: <Settings2 size={15} /> },
@@ -83,6 +92,7 @@ interface PersistState {
   rotation: RotationOverrides;
   skipNest: SkipNestOverrides;
   sizeOverride: SizeOverrides;
+  cutListOverrides: CutListOverrides;
 }
 
 const defaultProject = (): ProjectInfo => ({
@@ -91,20 +101,24 @@ const defaultProject = (): ProjectInfo => ({
   customerId: null,
   status: "draft",
   notes: "",
+  bomCurrency: "USD",
+  bomUnitCosts: {},
   panels: [],
 });
 
 /** force every loaded panel to finite numbers (3D-blank defense, see migratePanel) */
 const sanitizeProject = (p: ProjectInfo): ProjectInfo => ({
   ...p,
+  bomCurrency: normalizeBomCurrency(p.bomCurrency),
+  bomUnitCosts: sanitizeBomUnitCosts(p.bomUnitCosts),
   panels: (p.panels ?? []).map(migratePanel),
 });
 
-function demoCabinets(): Cabinet[] {
+function demoCabinets(settings: Settings = DEFAULT_SETTINGS): Cabinet[] {
   return [
-    makeCabinet("base", 600, 720, 560, "Base-01"),
-    makeCabinet("wall", 800, 720, 350, "Wall-01"),
-    makeCabinet("custom", 900, 720, 560, "Custom-01"),
+    makeCabinet("base", 600, 720, 560, "Base-01", settings),
+    makeCabinet("wall", 800, 720, 350, "Wall-01", settings),
+    makeCabinet("custom", 900, 720, 560, "Custom-01", settings),
   ];
 }
 
@@ -120,11 +134,12 @@ function parsePersisted(raw: string | null): PersistState | null {
       cabinets: (Array.isArray(data.cabinets) ? data.cabinets : []).map(migrateCabinet),
       project: sanitizeProject({ ...defaultProject(), ...(data.project ?? {}) }),
       customers: Array.isArray(data.customers) ? data.customers : [],
-      library: [...builtinLibrary(), ...saved],
+      library: [...builtinLibrary(migrateSettings(data.settings)), ...saved],
       grain: data.grain && typeof data.grain === "object" ? data.grain : {},
       rotation: data.rotation && typeof data.rotation === "object" ? data.rotation : {},
       skipNest: data.skipNest && typeof data.skipNest === "object" ? data.skipNest : {},
       sizeOverride: data.sizeOverride && typeof data.sizeOverride === "object" ? data.sizeOverride : {},
+      cutListOverrides: data.cutListOverrides && typeof data.cutListOverrides === "object" ? data.cutListOverrides : {},
     };
   } catch {
     return null;
@@ -137,11 +152,12 @@ const freshState = (): PersistState => ({
   cabinets: demoCabinets(),
   project: defaultProject(),
   customers: [],
-  library: builtinLibrary(),
+  library: builtinLibrary(DEFAULT_SETTINGS),
   grain: {},
   rotation: {},
   skipNest: {},
   sizeOverride: {},
+  cutListOverrides: {},
 });
 
 /** load ONE user's project blob — per-user key only, no cross-user fallback */
@@ -181,7 +197,8 @@ export default function App() {
   const [rotation, setRotationState] = useState<RotationOverrides>(boot.state.rotation);
   const [skipNest, setSkipNestState] = useState<SkipNestOverrides>(boot.state.skipNest);
   const [sizeOverride, setSizeOverrideState] = useState<SizeOverrides>(boot.state.sizeOverride);
-  const panels = project.panels ?? [];
+  const [cutListOverrides, setCutListOverridesState] = useState<CutListOverrides>(boot.state.cutListOverrides);
+  const panels = project.panels ?? EMPTY_PANELS;
   const setPanels = useCallback((fn: (p: PanelItem[]) => PanelItem[]) => {
     setProjectState((p) => ({ ...p, panels: fn(p.panels ?? []) }));
   }, []);
@@ -189,8 +206,54 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(boot.state.cabinets[0]?.id ?? null);
   const [saveFlash, setSaveFlash] = useState(false);
   const [shareFlash, setShareFlash] = useState(false);
+  const [headerRevealed, setHeaderRevealed] = useState(true);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const headerContentRef = useRef<HTMLDivElement | null>(null);
+  const [headerContentHeight, setHeaderContentHeight] = useState(0);
+  const headerHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(new Date());
   const [quotaWarn, setQuotaWarn] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const clearHeaderHideTimer = useCallback(() => {
+    if (headerHideTimer.current) clearTimeout(headerHideTimer.current);
+    headerHideTimer.current = null;
+  }, []);
+  const scheduleHeaderHide = useCallback(() => {
+    if (!window.matchMedia("(min-width: 1024px)").matches) return;
+    clearHeaderHideTimer();
+    headerHideTimer.current = setTimeout(() => {
+      if (!headerRef.current?.contains(document.activeElement)) setHeaderRevealed(false);
+      headerHideTimer.current = null;
+    }, 900);
+  }, [clearHeaderHideTimer]);
+  useEffect(() => {
+    if (!window.matchMedia("(min-width: 1024px)").matches) return;
+    headerHideTimer.current = setTimeout(() => {
+      if (!headerRef.current?.contains(document.activeElement)) setHeaderRevealed(false);
+      headerHideTimer.current = null;
+    }, 1800);
+    return clearHeaderHideTimer;
+  }, [clearHeaderHideTimer]);
+  useEffect(() => {
+    const content = headerContentRef.current;
+    if (!content) return;
+    const measure = () => setHeaderContentHeight(content.scrollHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const revealFromTopEdge = (event: PointerEvent) => {
+      if (event.pointerType !== "touch" && event.clientY <= 24 && window.matchMedia("(min-width: 1024px)").matches) {
+        clearHeaderHideTimer();
+        setHeaderRevealed(true);
+      }
+    };
+    window.addEventListener("pointermove", revealFromTopEdge);
+    return () => window.removeEventListener("pointermove", revealFromTopEdge);
+  }, [clearHeaderHideTimer]);
   /** launch gate — choose / create a user before entering (skippable via checkbox) */
   const [gateOpen, setGateOpen] = useState(() => {
     try {
@@ -206,6 +269,19 @@ export default function App() {
   const lastFileRef = useRef<string | null>(null);
   const [clipboard, setClipboard] = useState<{ kind: "column"; col: ColumnSpec } | null>(null);
   const dirtyRef = useRef(false);
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentTab: TabId) => {
+    const currentIndex = TABS.findIndex((item) => item.id === currentTab);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % TABS.length;
+    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = TABS.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = TABS[nextIndex].id;
+    setTab(nextTab);
+    document.getElementById(`app-tab-${nextTab}`)?.focus();
+  };
 
   // PWA install prompt
   useEffect(() => {
@@ -228,11 +304,12 @@ export default function App() {
       if (data.project) setProjectState(sanitizeProject({ ...defaultProject(), ...(data.project as object) }));
       if (Array.isArray(data.customers)) setCustomersState(data.customers as Customer[]);
       if (Array.isArray(data.library))
-        setLibraryState([...builtinLibrary(), ...(data.library as LibraryItem[]).filter((l) => !l.builtin)]);
+        setLibraryState([...builtinLibrary(settings), ...(data.library as LibraryItem[]).filter((l) => !l.builtin)]);
       if (data.grain && typeof data.grain === "object") setGrainState(data.grain as GrainOverrides);
       if (data.rotation && typeof data.rotation === "object") setRotationState(data.rotation as RotationOverrides);
       if (data.skipNest && typeof data.skipNest === "object") setSkipNestState(data.skipNest as SkipNestOverrides);
       if (data.sizeOverride && typeof data.sizeOverride === "object") setSizeOverrideState(data.sizeOverride as SizeOverrides);
+      setCutListOverridesState(data.cutListOverrides && typeof data.cutListOverrides === "object" ? data.cutListOverrides as CutListOverrides : {});
       clearShareParam();
       alert("Shared project loaded from the link.");
     });
@@ -244,9 +321,10 @@ export default function App() {
   // robust autosave with quota handling, backup rotation, idb fallback
   useEffect(() => {
     dirtyRef.current = true;
+    setIsDirty(true);
     const t = setTimeout(() => {
       try {
-        const payload = JSON.stringify({ settings, cabinets, project, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride });
+        const payload = JSON.stringify({ settings, cabinets, project, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride, cutListOverrides });
         const res = saveRaw(userLsKey, payload);
         if (!res.ok) {
           if (res.quota) {
@@ -282,16 +360,18 @@ export default function App() {
             }
           } catch {}
           dirtyRef.current = false;
+          setIsDirty(false);
+          setLastSavedAt(new Date());
         }
       } catch (e: any) {
         setQuotaWarn(`Autosave error: ${String(e?.message || e).slice(0, 200)}`);
         try {
-          void idbSet(userLsKey, JSON.stringify({ settings, cabinets, project, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride }));
+          void idbSet(userLsKey, JSON.stringify({ settings, cabinets, project, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride, cutListOverrides }));
         } catch {}
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [settings, cabinets, project, customers, library, grain, rotation, skipNest, sizeOverride, userLsKey]);
+  }, [settings, cabinets, project, customers, library, grain, rotation, skipNest, sizeOverride, cutListOverrides, userLsKey]);
 
   // IndexedDB recovery — when a save once failed (quota), the blob lives only
   // in the fallback store. If the localStorage blob is missing at startup,
@@ -317,6 +397,7 @@ export default function App() {
           setRotationState(parsed.rotation);
           setSkipNestState(parsed.skipNest);
           setSizeOverrideState(parsed.sizeOverride);
+          setCutListOverridesState(parsed.cutListOverrides);
           setSelectedId(parsed.cabinets[0]?.id ?? null);
           setQuotaWarn("Recovered your project from the offline fallback storage.");
         }
@@ -345,26 +426,35 @@ export default function App() {
 
   /* ---- multi-user: switch / create / rename / delete ---- */
   /** latest state snapshot for flush-on-switch (avoids stale closures) */
-  const stateRef = useRef({ settings, cabinets, project, customers, library, grain, rotation, skipNest, sizeOverride });
-  stateRef.current = { settings, cabinets, project, customers, library, grain, rotation, skipNest, sizeOverride };
+  const stateRef = useRef({ settings, cabinets, project, customers, library, grain, rotation, skipNest, sizeOverride, cutListOverrides });
+  stateRef.current = { settings, cabinets, project, customers, library, grain, rotation, skipNest, sizeOverride, cutListOverrides };
 
   /** users deleted in this session — flush-on-switch must never write state
    *  back into a deleted user's blob (it used to resurrect the storage key) */
   const deletedUserIdsRef = useRef<Set<string>>(new Set());
 
-  /** write the current state into the active user's blob right now */
-  const flushActiveUser = useCallback(() => {
-    if (deletedUserIdsRef.current.has(activeUserId)) return;
+  /** write the complete current state into the active user's blob right now */
+  const saveActiveUserNow = useCallback(() => {
+    if (deletedUserIdsRef.current.has(activeUserId)) return { ok: false, quota: false, error: "This user was deleted." };
     try {
       const s = stateRef.current;
-      saveRaw(userStorageKey(activeUserId, SETTINGS_VERSION), JSON.stringify({ ...s, library: s.library.filter((l) => !l.builtin) }));
-    } catch {}
+      const result = saveRaw(userStorageKey(activeUserId, SETTINGS_VERSION), JSON.stringify({ ...s, library: s.library.filter((l) => !l.builtin) }));
+      if (result.ok) dirtyRef.current = false;
+      return result;
+    } catch (error) {
+      return { ok: false, quota: false, error: String((error as Error)?.message || error) };
+    }
   }, [activeUserId]);
-
   const switchToUser = useCallback(
     (id: string) => {
-      if (id === activeUserId) return;
-      flushActiveUser(); // never lose a pending change from the outgoing user
+      if (id === activeUserId) return true;
+      const saveResult = saveActiveUserNow();
+      if (!saveResult.ok && !deletedUserIdsRef.current.has(activeUserId)) {
+        setActiveUserId(activeUserId, SETTINGS_VERSION);
+        setUsers(listUsers(SETTINGS_VERSION));
+        setQuotaWarn(`Cannot switch users because the current user's data could not be saved: ${saveResult.error || "browser storage is unavailable"}`);
+        return false;
+      }
       setActiveUserId(id, SETTINGS_VERSION);
       const st = loadPersistedForUser(id);
       setActiveUserIdState(id);
@@ -378,20 +468,22 @@ export default function App() {
       setRotationState(st.rotation);
       setSkipNestState(st.skipNest);
       setSizeOverrideState(st.sizeOverride);
+      setCutListOverridesState(st.cutListOverrides);
       setSelectedId(st.cabinets[0]?.id ?? null);
       setTab("project");
       lastFileRef.current = null;
       dirtyRef.current = false;
       setQuotaWarn(null);
+      return true;
     },
-    [activeUserId, flushActiveUser],
+    [activeUserId, saveActiveUserNow],
   );
 
   const handleCreateUser = useCallback(
     (name: string) => {
       const u = createUser(name, SETTINGS_VERSION);
       setUsers(listUsers(SETTINGS_VERSION));
-      switchToUser(u.id);
+      return switchToUser(u.id);
     },
     [switchToUser],
   );
@@ -424,17 +516,51 @@ export default function App() {
 
   /** logout — persist the active user, then show the user picker (no passwords; pick another user) */
   const logout = useCallback(() => {
-    flushActiveUser();
+    const saveResult = saveActiveUserNow();
+    if (!saveResult.ok) {
+      setQuotaWarn(`Cannot switch users because the current user's data could not be saved: ${saveResult.error || "browser storage is unavailable"}`);
+      return;
+    }
     dirtyRef.current = false;
     setGateClosable(true);
     setGateOpen(true);
-  }, [flushActiveUser]);
+  }, [saveActiveUserNow]);
+
+  const settledCabinets = useDebounced(cabinets, 180);
+  const settledSettings = useDebounced(settings, 180);
+  const settledPanels = useDebounced(panels, 180);
+  const settledSizeOverride = useDebounced(sizeOverride, 180);
+  const checksPending =
+    settledCabinets !== cabinets ||
+    settledSettings !== settings ||
+    settledPanels !== panels ||
+    settledSizeOverride !== sizeOverride;
+  const projectPreflight = useMemo(
+    () => summarizeProductionIssues(collectProductionIssues(settledCabinets, settledSettings, settledPanels, settledSizeOverride, grain, rotation, skipNest, cutListOverrides)),
+    [settledCabinets, settledSettings, settledPanels, settledSizeOverride, grain, rotation, skipNest, cutListOverrides],
+  );
+  const confirmProjectAction = useCallback(
+    (label: string) => {
+      const currentPreflight = checksPending
+        ? summarizeProductionIssues(collectProductionIssues(cabinets, settings, panels, sizeOverride, grain, rotation, skipNest, cutListOverrides))
+        : projectPreflight;
+      if (currentPreflight.blocking === 0) return true;
+      return window.confirm(`${label} is blocked by ${currentPreflight.blocking} preflight error${currentPreflight.blocking === 1 ? "" : "s"}. Review the issues and continue anyway?`);
+    },
+    [cabinets, checksPending, cutListOverrides, grain, panels, projectPreflight, rotation, settings, sizeOverride, skipNest],
+  );
+  const navigateToProductionIssue = useCallback((issue: ProductionIssue) => {
+    if (issue.cabinetId && cabinets.some((cabinet) => cabinet.id === issue.cabinetId)) {
+      setSelectedId(issue.cabinetId);
+    }
+    if (issue.targetTab) setTab(issue.targetTab);
+  }, [cabinets]);
 
   const stats = useMemo(() => {
-    const parts = allParts(cabinets, settings);
-    const holes = drillOps(cabinets, settings).filter((o) => o.x >= 0).length;
-    return { cabs: cabinets.length, parts: parts.reduce((a, p) => a + p.qty, 0), holes, units: cabinets.reduce((a, c) => a + Math.max(1, c.qty), 0) };
-  }, [cabinets, settings]);
+    const parts = allParts(settledCabinets, settledSettings);
+    const holes = drillOps(settledCabinets, settledSettings).filter((o) => o.x >= 0).length;
+    return { cabs: settledCabinets.length, parts: parts.reduce((a, p) => a + p.qty, 0), holes, units: settledCabinets.reduce((a, c) => a + Math.max(1, c.qty), 0) };
+  }, [settledCabinets, settledSettings]);
 
   const newProject = () => {
     const hasWork = cabinets.length > 0 || (project.name && project.name !== "Untitled Project") || panels.length > 0;
@@ -443,7 +569,7 @@ export default function App() {
     // the blank one. This makes New safe without forcing an unexpected download.
     if (hasWork) {
       try {
-        rotateBackups(SETTINGS_VERSION, JSON.stringify({ version: SETTINGS_VERSION, settings, cabinets, project, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride }), activeUserId);
+        rotateBackups(SETTINGS_VERSION, JSON.stringify({ version: SETTINGS_VERSION, settings, cabinets, project, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride, cutListOverrides }), activeUserId);
       } catch {}
     }
     setCabinetsState([]);
@@ -454,13 +580,17 @@ export default function App() {
     setRotationState({});
     setSkipNestState({});
     setSizeOverrideState({});
+    setCutListOverridesState({});
     setSelectedId(null);
     setTab("project");
     lastFileRef.current = null;
     dirtyRef.current = false;
+    setIsDirty(false);
+    setLastSavedAt(new Date());
   };
 
   const saveProject = (asNew = false) => {
+    if (!confirmProjectAction("Saving this project")) return;
     // a previous filename carries ".json" — strip the EXTENSION before the
     // char filter, otherwise "foo.json" sanitizes to "foojson" and every next
     // save grows another suffix ("foojson.json", "foojsonjson.json", …)
@@ -476,14 +606,17 @@ export default function App() {
       }
     }
     const fname = `${name}.json`;
-    download(fname, JSON.stringify({ version: SETTINGS_VERSION, settings, cabinets, project: { ...project, name }, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride }, null, 2), "application/json");
+    download(fname, JSON.stringify({ version: SETTINGS_VERSION, settings, cabinets, project: { ...project, name }, customers, library: library.filter((l) => !l.builtin), grain, rotation, skipNest, sizeOverride, cutListOverrides }, null, 2), "application/json");
     lastFileRef.current = fname;
     dirtyRef.current = false;
+    setIsDirty(false);
+    setLastSavedAt(new Date());
     setSaveFlash(true);
     setTimeout(() => setSaveFlash(false), 1400);
   };
 
   const shareLink = async () => {
+    if (!confirmProjectAction("Sharing this project")) return;
     const url = await buildShareUrl({
       settings,
       cabinets,
@@ -494,6 +627,7 @@ export default function App() {
       rotation,
       skipNest,
       sizeOverride,
+      cutListOverrides,
     });
     try {
       await navigator.clipboard.writeText(url);
@@ -511,7 +645,7 @@ export default function App() {
 
   const loadProject = async (f: File) => {
     try {
-      const data = (await readProjectFile(f)) as { cabinets: Cabinet[]; settings?: Settings; project?: ProjectInfo; customers?: Customer[]; grain?: GrainOverrides; rotation?: RotationOverrides; skipNest?: SkipNestOverrides; sizeOverride?: SizeOverrides; library?: LibraryItem[] };
+      const data = (await readProjectFile(f)) as { cabinets: Cabinet[]; settings?: Settings; project?: ProjectInfo; customers?: Customer[]; grain?: GrainOverrides; rotation?: RotationOverrides; skipNest?: SkipNestOverrides; sizeOverride?: SizeOverrides; cutListOverrides?: CutListOverrides; library?: LibraryItem[] };
       setCabinetsState((data.cabinets ?? []).map(migrateCabinet));
       setSettingsState(migrateSettings(data.settings ?? DEFAULT_SETTINGS));
       setProjectState(sanitizeProject({ ...defaultProject(), ...(data.project ?? {}) }));
@@ -520,10 +654,13 @@ export default function App() {
       setRotationState((data.rotation ?? {}) as RotationOverrides);
       setSkipNestState((data.skipNest ?? {}) as SkipNestOverrides);
       setSizeOverrideState((data.sizeOverride ?? {}) as SizeOverrides);
-      setLibraryState([...builtinLibrary(), ...((data.library ?? []) as LibraryItem[]).filter((l) => !l.builtin)]);
+      setCutListOverridesState((data.cutListOverrides ?? {}) as CutListOverrides);
+      setLibraryState([...builtinLibrary(settings), ...((data.library ?? []) as LibraryItem[]).filter((l) => !l.builtin)]);
       setSelectedId(data.cabinets?.[0]?.id ?? null);
       lastFileRef.current = f.name;
       dirtyRef.current = false;
+      setIsDirty(false);
+      setLastSavedAt(new Date());
     } catch (e) {
       alert("Could not load project file: " + (e as Error).message);
     }
@@ -535,6 +672,20 @@ export default function App() {
     production: "bg-cyan-400/15 text-cyan-300",
     done: "bg-emerald-400/15 text-emerald-300",
   };
+  const projectHealthTone = checksPending
+    ? "bg-white/[0.06] text-ink-300 border-white/10"
+    : projectPreflight.state === "blocked"
+      ? "bg-red-500/15 text-red-200 border-red-400/30"
+      : projectPreflight.state === "warning"
+        ? "bg-amber-500/15 text-amber-200 border-amber-400/30"
+        : "bg-emerald-500/15 text-emerald-200 border-emerald-400/30";
+  const lastSavedLabel = lastSavedAt ? lastSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+  const overviewCards = [
+    { label: "Project", value: project.name || "Untitled Project", icon: <LayoutList size={15} className="text-amber-300" />, tone: "from-amber-500/18 to-transparent" },
+    { label: "Cabinets", value: String(cabinets.length), icon: <Box size={15} className="text-cyan-300" />, tone: "from-cyan-500/18 to-transparent" },
+    { label: "Units", value: `${stats.units}`, icon: <HardDrive size={15} className="text-emerald-300" />, tone: "from-emerald-500/18 to-transparent" },
+    { label: "Preflight", value: checksPending ? "Checking…" : projectPreflight.state === "blocked" ? "Blocked" : projectPreflight.state === "warning" ? "Review" : "Healthy", icon: <Zap size={15} className="text-fuchsia-300" />, tone: "from-fuchsia-500/18 to-transparent" },
+  ];
 
   return (
     <div
@@ -577,28 +728,64 @@ export default function App() {
         </div>
       )}
 
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/85 backdrop-blur-md">
-        <div className="mx-auto max-w-[1680px] px-4 lg:px-6">
-          <div className="flex items-center gap-4 py-3">
-            <div className="flex items-center gap-3">
-              <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-300 to-amber-600 shadow-[0_6px_20px_-4px_rgba(245,179,60,0.6)]">
-                <Box size={21} className="text-ink-950" strokeWidth={2.4} />
-                <span className="absolute -right-1 -bottom-1 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 border-ink-950 pulse-dot" />
+      <header className="relative z-40 border-b border-white/[0.06] bg-ink-950/90 backdrop-blur-xl lg:sticky lg:top-0">
+        <div
+          ref={headerRef}
+          className="relative min-h-0 flex-none overflow-hidden transition-[height] duration-300 ease-in-out motion-reduce:transition-none"
+          style={{
+            height: !window.matchMedia("(min-width: 1024px)").matches || headerRevealed
+              ? `${headerContentHeight || 1200}px`
+              : "16px",
+          }}
+          onMouseEnter={() => {
+            clearHeaderHideTimer();
+            setHeaderRevealed(true);
+          }}
+          onMouseLeave={scheduleHeaderHide}
+          onFocusCapture={() => {
+            clearHeaderHideTimer();
+            setHeaderRevealed(true);
+          }}
+          onBlurCapture={() => {
+            window.setTimeout(() => {
+              if (!headerRef.current?.contains(document.activeElement)) scheduleHeaderHide();
+            }, 0);
+          }}
+        >
+        {!headerRevealed && (
+          <button
+            type="button"
+            className="absolute left-1/2 top-0 z-50 inline-flex h-4 -translate-x-1/2 items-center gap-1 rounded-b-md border border-t-0 border-amber-400/40 bg-ink-900 px-2 text-[9px] font-semibold leading-none text-amber-200 shadow-lg"
+            aria-label="Show toolbar"
+            onClick={() => {
+              clearHeaderHideTimer();
+              setHeaderRevealed(true);
+            }}
+          >
+            <ChevronDown size={10} /> Toolbar
+          </button>
+        )}
+        <div ref={headerContentRef} className="mx-auto max-w-[1680px] px-4 lg:px-6">
+          <div className="flex flex-col gap-3 py-3">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] sm:px-4">
+                <div className="relative flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-amber-300 to-amber-600 shadow-[0_8px_22px_-8px_rgba(245,179,60,0.7)]">
+                  <Box size={21} className="text-ink-950" strokeWidth={2.4} />
+                  <span className="absolute -right-1 -bottom-1 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 border-ink-950 pulse-dot" />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="truncate font-display text-[15px] font-bold tracking-[0.08em] text-ink-100 uppercase leading-tight sm:text-base">
+                    CNC <span className="text-amber-400">Cabinet Designer</span>
+                  </h1>
+                  <p className="mt-1 text-[11px] leading-tight text-ink-300 sm:text-xs">
+                    Cabinet planning, made production-ready
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="font-display text-[17px] font-bold tracking-tight leading-none">
-                  CNC Cabinet Designer <span className="text-amber-400">Pro</span>
-                  <span className="ml-1.5 rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-mono text-amber-300 align-middle">v11 • OFFLINE</span>
-                </h1>
-                <p className="text-[10.5px] text-ink-400 mt-1 tracking-wide">
-                  16.5MM POLYBOARD · AUTO-SHELF 300–350 · MULTI-STRATEGY NESTING · 100% OFFLINE
-                </p>
-              </div>
-            </div>
 
-            <div className="ml-auto flex items-center gap-2.5">
+              <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-start gap-2 rounded-2xl border border-white/[0.05] bg-ink-900/45 p-2 sm:gap-2.5">
               <button
-                className="inline-flex items-center gap-2 rounded-xl border border-white/[0.07] bg-ink-900/80 px-2.5 py-1.5 text-[12px] font-medium text-ink-100 transition-colors hover:border-amber-400/40"
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/8 px-2.5 py-1.5 text-[12px] font-medium text-amber-100 transition-all hover:border-amber-400/40 hover:bg-amber-400/12"
                 onClick={() => {
                   setGateClosable(true);
                   setGateOpen(true);
@@ -609,17 +796,17 @@ export default function App() {
                 <span className="hidden max-w-[110px] truncate xl:inline">{users.find((u) => u.id === activeUserId)?.name ?? "User"}</span>
               </button>
               <button
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-ink-900/80 px-2.5 py-1.5 text-[12px] font-medium text-ink-300 transition-colors hover:border-red-400/40 hover:text-red-200"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-ink-900/80 px-2.5 py-1.5 text-[12px] font-medium text-ink-300 transition-colors hover:border-red-400/35 hover:text-red-200"
                 onClick={logout}
                 title="Log out — go back to the user picker (your data stays saved for this user)"
               >
                 <LogOut size={14} />
                 <span className="hidden lg:inline">Logout</span>
               </button>
-              <div className="hidden xl:flex mr-2">
+              <div className="hidden xl:flex rounded-lg border border-cyan-400/15 bg-cyan-400/[0.04] px-1.5 py-1">
                 <OfflineBadge />
               </div>
-              <div className="hidden lg:flex items-center gap-2 mr-2">
+              <div className="hidden lg:flex items-center gap-2">
                 <input
                   className="inp !w-[170px] !py-1.5 text-[12px]"
                   value={project.name}
@@ -630,10 +817,18 @@ export default function App() {
                   {project.status}
                 </span>
               </div>
-              <div className="hidden md:flex items-center gap-4 mr-3 font-mono text-[11px] text-ink-400">
+              <div className="hidden md:flex items-center gap-4 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2 font-mono text-[11px] text-ink-300">
                 <span><b className="text-ink-100">{stats.units}</b> units</span>
                 <span><b className="text-amber-300">{stats.parts}</b> parts</span>
                 <span><b className="text-cyan-300">{stats.holes}</b> holes</span>
+              </div>
+              <div className="hidden lg:flex items-center gap-2">
+                <span className={`rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] ${projectHealthTone}`}>
+                  {checksPending ? "Checking…" : projectPreflight.state === "blocked" ? "Blocked" : projectPreflight.state === "warning" ? "Watch List" : "Healthy"}
+                </span>
+                <span role="status" aria-live="polite" className={`rounded-full border px-2 py-1 text-[10px] font-medium ${isDirty ? "border-amber-400/30 bg-amber-500/10 text-amber-200" : "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"}`}>
+                  {isDirty ? "Unsaved" : `Saved ${lastSavedLabel}`}
+                </span>
               </div>
               <Btn size="sm" onClick={newProject} title="Close the current project and start with a blank cabinet list">
                 <FilePlus2 size={14} /> New
@@ -677,6 +872,7 @@ export default function App() {
                   e.target.value = "";
                 }}
               />
+              </div>
             </div>
           </div>
 
@@ -689,18 +885,69 @@ export default function App() {
             </div>
           )}
 
-          <nav className="flex gap-1 overflow-x-auto pb-2 -mb-px" style={{ scrollbarWidth: "none" }}>
+          {projectPreflight.state !== "ready" && (
+            <div className={`mb-3 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-[12px] ${
+              projectPreflight.blocking > 0
+                ? "border-red-400/30 bg-red-500/10 text-red-100"
+                : "border-amber-400/30 bg-amber-500/10 text-amber-100"
+            }`}>
+              <AlertTriangle size={14} className={projectPreflight.blocking > 0 ? "text-red-300" : "text-amber-300"} />
+              <span className="font-medium">{projectPreflight.blocking > 0 ? "Project preflight is blocked" : "Project preflight needs review"}</span>
+              {projectPreflight.blocking > 0 && <span className="text-red-200/80">{projectPreflight.blocking} blocking issue{projectPreflight.blocking === 1 ? "" : "s"}</span>}
+              {projectPreflight.warningCount > 0 && <span className="text-amber-200/80">{projectPreflight.warningCount} warning{projectPreflight.warningCount === 1 ? "" : "s"}</span>}
+              <span className="ml-auto text-current/80">Review before final production.</span>
+              <Btn size="sm" variant={projectPreflight.blocking > 0 ? "danger" : "warn"} onClick={() => setTab("dxf")}>Review preflight</Btn>
+            </div>
+          )}
+
+          <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {overviewCards.map((card) => (
+              <div
+                key={card.label}
+                className="overview-card relative overflow-hidden rounded-2xl border border-white/[0.06] bg-ink-900/80 px-4 py-3"
+              >
+                <div className={`pointer-events-none absolute inset-0 bg-gradient-to-r ${card.tone}`} />
+                <div className="relative flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-300">{card.label}</p>
+                    <p className="mt-2 text-lg font-display font-semibold text-ink-50 truncate">{card.value}</p>
+                  </div>
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.06] bg-ink-950/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+                    {card.icon}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        </div>
+
+        <div className="border-t border-white/[0.06] bg-ink-950/95">
+          <div className="mx-auto max-w-[1680px] px-4 lg:px-6">
+            <nav role="tablist" aria-label="App sections" aria-orientation="horizontal" className="flex gap-1 overflow-x-auto pb-2 -mb-px pt-1" style={{ scrollbarWidth: "none" }}>
             {TABS.map((tb) => (
-              <button key={tb.id} className={`tab-btn ${tab === tb.id ? "active" : ""}`} onClick={() => setTab(tb.id)}>
+              <button
+                key={tb.id}
+                id={`app-tab-${tb.id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === tb.id}
+                aria-controls="app-tab-panel"
+                tabIndex={tab === tb.id ? 0 : -1}
+                className={`tab-btn snap-start ${tab === tb.id ? "active" : ""}`}
+                onClick={() => setTab(tb.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, tb.id)}
+              >
                 {tb.icon}
-                {tb.label}
+                <span className="tracking-[0.08em] uppercase text-[11px]">{tb.label}</span>
               </button>
             ))}
-          </nav>
+            </nav>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 lg:px-6 py-5">
+      <main id="app-tab-panel" role="tabpanel" aria-labelledby={`app-tab-${tab}`} tabIndex={0} className="mx-auto w-full max-w-[1680px] flex-1 px-4 lg:px-6 py-5">
         {tab === "project" && (
           <ProjectTab
             cabinets={cabinets}
@@ -742,15 +989,17 @@ export default function App() {
         {tab === "view3d" && <View3DTab cabinets={cabinets} settings={settings} setSettings={setSettingsState} panels={panels} />}
         {tab === "view2d" && <View2DTab cabinets={cabinets} settings={settings} setCabinets={setCabinets} panels={panels} setPanels={setPanels} />}
         {tab === "plan" && <PlanTab cabinets={cabinets} settings={settings} setCabinets={setCabinets} panels={panels} setPanels={setPanels} />}
-        {tab === "cut" && <CutListTab cabinets={cabinets} settings={settings} grain={grain} setGrain={setGrainState} panels={panels} rotation={rotation} setRotation={setRotationState} skipNest={skipNest} setSkipNest={setSkipNestState} sizeOverride={sizeOverride} setSizeOverride={setSizeOverrideState} />}
-        {tab === "nest" && <NestingTab cabinets={cabinets} settings={settings} grain={grain} setSettings={setSettingsState} panels={panels} rotation={rotation} skipNest={skipNest} sizeOverride={sizeOverride} />}
-        {tab === "drill" && <DrillTab cabinets={cabinets} settings={settings} grain={grain} panels={panels} rotation={rotation} />}
-        {tab === "dxf" && <DxfTab cabinets={cabinets} settings={settings} grain={grain} setSettings={setSettingsState} panels={panels} rotation={rotation} skipNest={skipNest} sizeOverride={sizeOverride} />}
-        {tab === "bom" && <BomTab cabinets={cabinets} settings={settings} panels={panels} grain={grain} rotation={rotation} project={project} customers={customers} skipNest={skipNest} sizeOverride={sizeOverride} />}
+        {tab === "cut" && <CutListTab cabinets={cabinets} settings={settings} grain={grain} setGrain={setGrainState} panels={panels} rotation={rotation} setRotation={setRotationState} skipNest={skipNest} setSkipNest={setSkipNestState} sizeOverride={sizeOverride} setSizeOverride={setSizeOverrideState} cutListOverrides={cutListOverrides} setCutListOverrides={setCutListOverridesState} onNavigateToIssue={navigateToProductionIssue} />}
+        {tab === "nest" && <NestingTab cabinets={cabinets} settings={settings} grain={grain} setSettings={setSettingsState} panels={panels} rotation={rotation} skipNest={skipNest} sizeOverride={sizeOverride} cutListOverrides={cutListOverrides} setCutListOverrides={setCutListOverridesState} />}
+        {tab === "drill" && <DrillTab cabinets={cabinets} settings={settings} setSettings={setSettingsState} grain={grain} panels={panels} rotation={rotation} updateCabinet={updateCabinet} focusCabinetId={selectedId} />}
+        {tab === "cnc" && <CncTab cabinets={cabinets} settings={settings} setSettings={setSettingsState} grain={grain} panels={panels} rotation={rotation} skipNest={skipNest} sizeOverride={sizeOverride} cutListOverrides={cutListOverrides} />}
+        {tab === "dxf" && <DxfTab cabinets={cabinets} settings={settings} grain={grain} setSettings={setSettingsState} panels={panels} rotation={rotation} skipNest={skipNest} sizeOverride={sizeOverride} cutListOverrides={cutListOverrides} onNavigateToIssue={navigateToProductionIssue} />}
+        {tab === "bom" && <BomTab cabinets={cabinets} settings={settings} panels={panels} grain={grain} rotation={rotation} project={project} setProject={setProjectState} customers={customers} skipNest={skipNest} sizeOverride={sizeOverride} cutListOverrides={cutListOverrides} />}
         {tab === "settings" && (
           <SettingsTab
             settings={settings}
             setSettings={setSettingsState}
+            onSaveSettings={saveActiveUserNow}
             users={users}
             activeUserId={activeUserId}
             onSwitchUser={switchToUser}

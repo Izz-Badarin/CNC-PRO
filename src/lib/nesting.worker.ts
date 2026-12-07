@@ -2,7 +2,7 @@ import { runNesting, type NestRunProgress } from "./nesting";
 import type { Part, Settings } from "../types";
 
 /**
- * Nesting Web Worker — runs the whole 52-strategy optimizer OFF the main thread
+ * Nesting Web Worker — runs up to 58 packing strategy variants OFF the main thread
  * so the UI never freezes on big kitchens. Bundled with `?worker&inline` so it
  * stays inside the single offline HTML file.
  */

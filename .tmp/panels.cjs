@@ -108,7 +108,7 @@ var require_react_production = __commonJS({
     function cloneAndReplaceKey(oldElement, newKey) {
       return ReactElement(oldElement.type, newKey, oldElement.props);
     }
-    function isValidElement(object) {
+    function isValidElement2(object) {
       return "object" === typeof object && null !== object && object.$$typeof === REACT_ELEMENT_TYPE;
     }
     function escape(key) {
@@ -175,7 +175,7 @@ var require_react_production = __commonJS({
       if (invokeCallback)
         return callback = callback(children), invokeCallback = "" === nameSoFar ? "." + getElementKey(children, 0) : nameSoFar, isArrayImpl(callback) ? (escapedPrefix = "", null != invokeCallback && (escapedPrefix = invokeCallback.replace(userProvidedKeyEscapeRegex, "$&/") + "/"), mapIntoArray(callback, array, escapedPrefix, "", function(c) {
           return c;
-        })) : null != callback && (isValidElement(callback) && (callback = cloneAndReplaceKey(
+        })) : null != callback && (isValidElement2(callback) && (callback = cloneAndReplaceKey(
           callback,
           escapedPrefix + (null == callback.key || children && children.key === callback.key ? "" : ("" + callback.key).replace(
             userProvidedKeyEscapeRegex,
@@ -260,7 +260,7 @@ var require_react_production = __commonJS({
       }
       console.error(error);
     };
-    var Children = {
+    var Children2 = {
       map: mapChildren,
       forEach: function(children, forEachFunc, forEachContext) {
         mapChildren(
@@ -284,7 +284,7 @@ var require_react_production = __commonJS({
         }) || [];
       },
       only: function(children) {
-        if (!isValidElement(children))
+        if (!isValidElement2(children))
           throw Error(
             "React.Children.only expected to receive a single React element child."
           );
@@ -292,7 +292,7 @@ var require_react_production = __commonJS({
       }
     };
     exports2.Activity = REACT_ACTIVITY_TYPE;
-    exports2.Children = Children;
+    exports2.Children = Children2;
     exports2.Component = Component;
     exports2.Fragment = REACT_FRAGMENT_TYPE;
     exports2.Profiler = REACT_PROFILER_TYPE;
@@ -371,7 +371,7 @@ var require_react_production = __commonJS({
     exports2.forwardRef = function(render) {
       return { $$typeof: REACT_FORWARD_REF_TYPE, render };
     };
-    exports2.isValidElement = isValidElement;
+    exports2.isValidElement = isValidElement2;
     exports2.lazy = function(ctor) {
       return {
         $$typeof: REACT_LAZY_TYPE,
@@ -681,9 +681,9 @@ var require_react_development = __commonJS({
         return newKey;
       }
       function validateChildKeys(node) {
-        isValidElement(node) ? node._store && (node._store.validated = 1) : "object" === typeof node && null !== node && node.$$typeof === REACT_LAZY_TYPE && ("fulfilled" === node._payload.status ? isValidElement(node._payload.value) && node._payload.value._store && (node._payload.value._store.validated = 1) : node._store && (node._store.validated = 1));
+        isValidElement2(node) ? node._store && (node._store.validated = 1) : "object" === typeof node && null !== node && node.$$typeof === REACT_LAZY_TYPE && ("fulfilled" === node._payload.status ? isValidElement2(node._payload.value) && node._payload.value._store && (node._payload.value._store.validated = 1) : node._store && (node._store.validated = 1));
       }
-      function isValidElement(object) {
+      function isValidElement2(object) {
         return "object" === typeof object && null !== object && object.$$typeof === REACT_ELEMENT_TYPE;
       }
       function escape(key) {
@@ -752,13 +752,13 @@ var require_react_development = __commonJS({
           var childKey = "" === nameSoFar ? "." + getElementKey(invokeCallback, 0) : nameSoFar;
           isArrayImpl(callback) ? (escapedPrefix = "", null != childKey && (escapedPrefix = childKey.replace(userProvidedKeyEscapeRegex, "$&/") + "/"), mapIntoArray(callback, array, escapedPrefix, "", function(c) {
             return c;
-          })) : null != callback && (isValidElement(callback) && (null != callback.key && (invokeCallback && invokeCallback.key === callback.key || checkKeyStringCoercion(callback.key)), escapedPrefix = cloneAndReplaceKey(
+          })) : null != callback && (isValidElement2(callback) && (null != callback.key && (invokeCallback && invokeCallback.key === callback.key || checkKeyStringCoercion(callback.key)), escapedPrefix = cloneAndReplaceKey(
             callback,
             escapedPrefix + (null == callback.key || invokeCallback && invokeCallback.key === callback.key ? "" : ("" + callback.key).replace(
               userProvidedKeyEscapeRegex,
               "$&/"
             ) + "/") + childKey
-          ), "" !== nameSoFar && null != invokeCallback && isValidElement(invokeCallback) && null == invokeCallback.key && invokeCallback._store && !invokeCallback._store.validated && (escapedPrefix._store.validated = 2), callback = escapedPrefix), array.push(callback));
+          ), "" !== nameSoFar && null != invokeCallback && isValidElement2(invokeCallback) && null == invokeCallback.key && invokeCallback._store && !invokeCallback._store.validated && (escapedPrefix._store.validated = 2), callback = escapedPrefix), array.push(callback));
           return 1;
         }
         invokeCallback = 0;
@@ -1055,7 +1055,7 @@ var require_react_development = __commonJS({
           }) || [];
         },
         only: function(children) {
-          if (!isValidElement(children))
+          if (!isValidElement2(children))
             throw Error(
               "React.Children.only expected to receive a single React element child."
             );
@@ -1289,7 +1289,7 @@ var require_react_development = __commonJS({
         });
         return elementType;
       };
-      exports2.isValidElement = isValidElement;
+      exports2.isValidElement = isValidElement2;
       exports2.lazy = function(ctor) {
         ctor = { _status: -1, _result: ctor };
         var lazyType = {
@@ -53738,9 +53738,9 @@ var require_react_jsx_runtime_development = __commonJS({
         );
       }
       function validateChildKeys(node) {
-        isValidElement(node) ? node._store && (node._store.validated = 1) : "object" === typeof node && null !== node && node.$$typeof === REACT_LAZY_TYPE && ("fulfilled" === node._payload.status ? isValidElement(node._payload.value) && node._payload.value._store && (node._payload.value._store.validated = 1) : node._store && (node._store.validated = 1));
+        isValidElement2(node) ? node._store && (node._store.validated = 1) : "object" === typeof node && null !== node && node.$$typeof === REACT_LAZY_TYPE && ("fulfilled" === node._payload.status ? isValidElement2(node._payload.value) && node._payload.value._store && (node._payload.value._store.validated = 1) : node._store && (node._store.validated = 1));
       }
-      function isValidElement(object) {
+      function isValidElement2(object) {
         return "object" === typeof object && null !== object && object.$$typeof === REACT_ELEMENT_TYPE;
       }
       var React = require_react(), REACT_ELEMENT_TYPE = /* @__PURE__ */ Symbol.for("react.transitional.element"), REACT_PORTAL_TYPE = /* @__PURE__ */ Symbol.for("react.portal"), REACT_FRAGMENT_TYPE = /* @__PURE__ */ Symbol.for("react.fragment"), REACT_STRICT_MODE_TYPE = /* @__PURE__ */ Symbol.for("react.strict_mode"), REACT_PROFILER_TYPE = /* @__PURE__ */ Symbol.for("react.profiler"), REACT_CONSUMER_TYPE = /* @__PURE__ */ Symbol.for("react.consumer"), REACT_CONTEXT_TYPE = /* @__PURE__ */ Symbol.for("react.context"), REACT_FORWARD_REF_TYPE = /* @__PURE__ */ Symbol.for("react.forward_ref"), REACT_SUSPENSE_TYPE = /* @__PURE__ */ Symbol.for("react.suspense"), REACT_SUSPENSE_LIST_TYPE = /* @__PURE__ */ Symbol.for("react.suspense_list"), REACT_MEMO_TYPE = /* @__PURE__ */ Symbol.for("react.memo"), REACT_LAZY_TYPE = /* @__PURE__ */ Symbol.for("react.lazy"), REACT_ACTIVITY_TYPE = /* @__PURE__ */ Symbol.for("react.activity"), REACT_CLIENT_REFERENCE = /* @__PURE__ */ Symbol.for("react.client.reference"), ReactSharedInternals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, hasOwnProperty = Object.prototype.hasOwnProperty, isArrayImpl = Array.isArray, createTask = console.createTask ? console.createTask : function() {
@@ -53800,8 +53800,61 @@ var require_jsx_runtime = __commonJS({
 
 // tests/panelPack.regression.test.ts
 var import_strict = __toESM(require("node:assert/strict"), 1);
-var import_react3 = __toESM(require_react(), 1);
+var import_react4 = __toESM(require_react(), 1);
 var import_server = __toESM(require_server_node(), 1);
+
+// src/lib/atcTools.ts
+var ATC_TDB_TOOL_LIBRARY_ID = "atc-tools-tdb-v1";
+var ATC_OPERATION_TOOLING_RULES_ID = "atc-t3-clear-t4-cut-t5-clamp-drill-v3";
+var ATC_T3_LINEAR_CLEAR_TOOL_NUMBER = 3;
+var ATC_T4_CUT_TOOL_NUMBER = 4;
+var ATC_T5_CLAMP_DRILL_TOOL_NUMBER = 5;
+var ATC_DEFAULT_STEPOVER_PERCENT = 40;
+var ATC_MM_PER_SECOND_TO_MM_PER_MINUTE = 60;
+var ATC_TOOL_LIBRARY = [
+  { toolNumber: 1, name: "End Mill 3mm", diameter: 3, sourceValue: 13, sourceStepOverMm: 1.2, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 2, name: "End Mill 12.7 mm", diameter: 12.7, sourceValue: 5, sourceStepOverMm: 3.175, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 200, sourcePlungeRateMmPerSec: 70, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 3, name: "End Mill 6 mm", diameter: 6, sourceValue: 12, sourceStepOverMm: 2.4, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 4, name: "End Mill 4mm", diameter: 4, sourceValue: 13, sourceStepOverMm: 1.6, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 5, name: "End Mill 5. mm", diameter: 5, sourceValue: 13, sourceStepOverMm: 2, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 6, name: "End Mill 6 mm", diameter: 6, sourceValue: 12, sourceStepOverMm: 2.4, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 7, name: "1/2X6X21 R1.6", diameter: 6, sourceValue: 5, sourceStepOverMm: 2.4, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 150, sourcePlungeRateMmPerSec: 70, sourceDescription: "BIT TO MAKE CURVED" },
+  { toolNumber: 8, name: "Roundover 9.525mm", diameter: 9.525, sourceValue: 5, sourceStepOverMm: 0.667, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 80, sourcePlungeRateMmPerSec: 40, sourceDescription: "An example Roundover tool. Edit the parameters to suit the tool you are using." },
+  { toolNumber: 9, name: "Ball Nose 6 mm", diameter: 6, sourceValue: 6, sourceStepOverMm: 0.72, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "Ball nosed tools are generally used for 3D Finish Machining, some V-carve applications and occasionally for roughing." },
+  { toolNumber: 10, name: "End Mill 19.05 mm", diameter: 19.05, sourceValue: 6, sourceStepOverMm: 6.668, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 100, sourcePlungeRateMmPerSec: 50, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 11, name: "V-Bit 32 mm 90 degree", diameter: 32, sourceValue: 7, sourceStepOverMm: 8, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 70, sourcePlungeRateMmPerSec: 40, sourceDescription: "V-Bit tools are generally used for engraving V-style letters and for clearing backgrounds." },
+  { toolNumber: 12, name: "HAND 38", diameter: 38, sourceValue: 25, sourceStepOverMm: 13.3, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 100, sourcePlungeRateMmPerSec: 50 }
+];
+function createSyntecAtcProfile(id) {
+  const tools = ATC_TOOL_LIBRARY.map((tool) => ({
+    ...tool,
+    kind: tool.toolNumber === ATC_T5_CLAMP_DRILL_TOOL_NUMBER ? "drill" : "router",
+    enabled: tool.toolNumber === ATC_T3_LINEAR_CLEAR_TOOL_NUMBER || tool.toolNumber === ATC_T4_CUT_TOOL_NUMBER || tool.toolNumber === ATC_T5_CLAMP_DRILL_TOOL_NUMBER,
+    maxStepDown: tool.sourceValue ?? 0,
+    stepOverPercent: tool.sourceStepOverMm != null ? tool.sourceStepOverMm / tool.diameter * 100 : ATC_DEFAULT_STEPOVER_PERCENT,
+    spindleSpeed: tool.sourceSpindleSpeedRpm ?? 0,
+    feedRate: (tool.sourceFeedRateMmPerSec ?? 0) * ATC_MM_PER_SECOND_TO_MM_PER_MINUTE,
+    plungeRate: (tool.sourcePlungeRateMmPerSec ?? 0) * ATC_MM_PER_SECOND_TO_MM_PER_MINUTE
+  }));
+  const firstTool = tools.find((tool) => tool.toolNumber === ATC_T4_CUT_TOOL_NUMBER);
+  return {
+    id,
+    name: "Syntec ATC \xB7 ATC TOOLS.tdb",
+    controller: "syntec-atc",
+    toolLibraryId: ATC_TDB_TOOL_LIBRARY_ID,
+    operationToolingId: ATC_OPERATION_TOOLING_RULES_ID,
+    spindleSpeed: firstTool.spindleSpeed,
+    spindleSpeedConfigured: firstTool.spindleSpeed > 0,
+    toolDiameter: firstTool.diameter,
+    maxStepDown: firstTool.maxStepDown,
+    feedRate: firstTool.feedRate,
+    plungeRate: firstTool.plungeRate,
+    rapidRate: 0,
+    tools,
+    activeCutToolNumber: ATC_T4_CUT_TOOL_NUMBER,
+    activeDrillToolNumber: ATC_T5_CLAMP_DRILL_TOOL_NUMBER
+  };
+}
 
 // src/lib/defaults.ts
 var uid = () => Math.random().toString(36).slice(2, 10);
@@ -53809,6 +53862,10 @@ var DEFAULT_PLY_ID = "ply-default";
 var DEFAULT_PLY_COLOR = "#b78a58";
 var DOMICILE_PROFILE_ID = "domicile-standard";
 var DEFAULT_DRAWER_PROFILE_ID = DOMICILE_PROFILE_ID;
+var DEFAULT_MACHINE_PROFILE_ID = "generic-router-estimate";
+var defaultMachineProfiles = () => [
+  createSyntecAtcProfile(DEFAULT_MACHINE_PROFILE_ID)
+];
 var PLY_WHITE = "#f2f1ed";
 var defaultPlyMaterials = () => [
   { id: DEFAULT_PLY_ID, name: "Plywood White", color: PLY_WHITE, opacity: 1, solid: true },
@@ -53819,12 +53876,12 @@ function plyMaterialsOf(S) {
 }
 var AVAILABLE_DRAWER_DEPTHS = [25, 30, 35, 40, 45, 50];
 var DEFAULT_SLIDE_HOLE_PATTERNS = {
-  "25": [39, 71, 125, 217],
-  "30": [39, 71, 150, 267],
-  "35": [39, 71, 175, 317],
-  "40": [39, 71, 200, 367],
-  "45": [39, 71, 225, 417],
-  "50": [39, 71, 250, 467],
+  "25": [39, 71, 167, 231],
+  "30": [39, 71, 167, 231],
+  "35": [39, 71, 167, 231],
+  "40": [39, 71, 167, 263],
+  "45": [39, 71, 167, 263],
+  "50": [39, 71, 263, 341],
   // kitchen-mode drawers use a dedicated industry pattern (always 50cm slide)
   kitchen: [38, 61, 261.5, 294.5]
 };
@@ -53835,6 +53892,7 @@ var DEFAULT_SETTINGS = {
   glassThk: 19,
   // glass / aluminum door front thickness (deducted from carcass depth)
   drawerThk: 16.5,
+  drawerBottomThk: 5,
   bitDiameter: 4,
   holeDiameter: 4.9,
   slideHoleDiameter: 4.9,
@@ -53878,7 +53936,7 @@ var DEFAULT_SETTINGS = {
   glassColor: "#bcd8e8",
   glassOpacity: 0.32,
   frameColor: "#c9ccd4",
-  sheetMargin: 10,
+  sheetMargin: 4.1,
   partClearance: 4.1,
   maxSheets: 50,
   timeBudget: 8,
@@ -53914,19 +53972,58 @@ var DEFAULT_SETTINGS = {
   drawerBoxBackDeduct: 49,
   drawerBoxHiddenExtra: 50,
   drawerBoxDepthFix: 7,
+  drawerSideHeightDeduct: 50,
+  drawerFrontBackHeightDeduct: 25,
+  drawerSideMinHeight: 60,
+  drawerFrontBackMinHeight: 40,
+  drawerBoxMinWidth: 100,
+  drawerBoxMinDepth: 50,
+  drawerGrooveMinLength: 20,
+  drawerBottomWidthExtra: 18,
+  drawerCornerHoleOffset: 7,
+  drawerCornerHoleDiameter: 6,
+  kitchenDrawerBottomWidthDeduct: 108,
+  kitchenDrawerBackWidthDeduct: 120,
+  kitchenDrawerHiddenExtra: 50,
+  kitchenDrawerBottomDepthDeduct: 5,
+  kitchenDrawerMinWidth: 120,
+  kitchenDrawerMinDepth: 60,
+  kitchenDrawerBottomThicknessRatio: 0.8,
+  kitchenDrawerBoxThk: 16.5,
+  kitchenDrawerBottomYOffset: 34,
+  kitchenDrawerBackMaxHeight: 120,
+  kitchenDrawerBackYOffset: 80,
+  kitchenDrawerBackInset: 10,
+  kitchenDrawerBackHeightThreshold: 200,
+  kitchenDrawerBackHeightShort: 68,
+  kitchenDrawerBackHeightTall: 183,
   // drawer slide HARDWARE profiles — DOMICILE ships built in (unverified/local)
   drawerProfiles: defaultDrawerProfiles(),
   defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
   // BOM waste / loss allowance — every net BOM qty gets an "order" qty on top
-  bomWastePct: 10
+  bomWastePct: 10,
+  machineProfiles: defaultMachineProfiles(),
+  activeMachineProfileId: DEFAULT_MACHINE_PROFILE_ID,
+  cncSimulation: {
+    safeZ: 50,
+    origin: "bottom-left",
+    grooveDepth: 6,
+    tabCount: 4,
+    tabWidth: 12,
+    tabThickness: 2,
+    playbackSpeed: 1,
+    showToolEnvelope: true,
+    showTabMarkers: true
+  },
+  toolpathValidationRecords: []
 };
 var DRAWER_HOLE_PATTERNS = {
-  25: [39, 71, 125, 217],
-  30: [39, 71, 150, 267],
-  35: [39, 71, 175, 317],
-  40: [39, 71, 200, 367],
-  45: [39, 71, 225, 417],
-  50: [39, 71, 250, 467]
+  25: [39, 71, 167, 231],
+  30: [39, 71, 167, 231],
+  35: [39, 71, 167, 231],
+  40: [39, 71, 167, 263],
+  45: [39, 71, 167, 263],
+  50: [39, 71, 263, 341]
 };
 function getDrawerHolePattern(slideDepthCm) {
   const d = Math.round(slideDepthCm);
@@ -53952,11 +54049,12 @@ function defaultDrawerProfiles() {
 }
 
 // src/components/PanelPackDialog.tsx
-var import_react2 = __toESM(require_react(), 1);
+var import_react3 = __toESM(require_react(), 1);
 var import_lucide_react = __toESM(require_lucide_react(), 1);
 
 // src/components/ui.tsx
 var import_react = __toESM(require_react(), 1);
+var import_react2 = __toESM(require_react(), 1);
 
 // node_modules/clsx/dist/clsx.mjs
 function r(e) {
@@ -56996,9 +57094,14 @@ function Btn({
   size = "md",
   className,
   title,
-  disabled
+  disabled,
+  type = "button",
+  ariaLabel,
+  ariaPressed,
+  ariaExpanded,
+  ariaControls
 }) {
-  const base = "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all duration-150 active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none select-none";
+  const base = "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(15,23,42,0.8)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070b12] disabled:opacity-40 disabled:pointer-events-none select-none";
   const sizes = { sm: "px-2.5 py-1.5 text-[12px]", md: "px-4 py-2 text-[13px]" };
   const variants = {
     default: "bg-ink-700 text-ink-100 hover:bg-ink-600 border border-white/[0.06]",
@@ -57008,7 +57111,21 @@ function Btn({
     danger: "bg-ink-700 text-red-300 border border-red-500/30 hover:bg-red-500/15",
     ghost: "text-ink-300 hover:text-ink-100 hover:bg-white/5"
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick, title, disabled, className: cn(base, sizes[size], variants[variant], className), children });
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    "button",
+    {
+      type,
+      onClick,
+      title,
+      "aria-label": ariaLabel,
+      "aria-pressed": ariaPressed,
+      "aria-expanded": ariaExpanded,
+      "aria-controls": ariaControls,
+      disabled,
+      className: cn(base, sizes[size], variants[variant], className),
+      children
+    }
+  );
 }
 function Num({
   value,
@@ -57016,18 +57133,33 @@ function Num({
   min,
   max,
   step = 1,
-  className
+  className,
+  id,
+  name,
+  disabled,
+  required,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy
 }) {
-  void min;
-  void max;
-  void step;
   const [draft, setDraft] = (0, import_react.useState)(null);
   const canonical = Number.isFinite(value) ? String(Math.round(value * 100) / 100) : "0";
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
     "input",
     {
       type: "number",
-      step: "any",
+      id,
+      name,
+      min,
+      max,
+      step,
+      disabled,
+      required,
+      inputMode: "decimal",
+      "aria-labelledby": ariaLabelledBy,
+      "aria-label": ariaLabel,
+      "aria-describedby": ariaDescribedBy,
+      "aria-invalid": draft !== null && draft.trim() !== "" && !Number.isFinite(Number(draft)),
       className: cn("inp", className),
       value: draft !== null ? draft : canonical,
       onChange: (e) => {
@@ -57105,7 +57237,7 @@ function PanelPackDialog({
   settings,
   startIndex
 }) {
-  const [rows2, setRows] = (0, import_react2.useState)([blank(), blank(), blank()]);
+  const [rows2, setRows] = (0, import_react3.useState)([blank(), blank(), blank()]);
   if (!open) return null;
   const plys = plyMaterialsOf(settings);
   const patch = (id, p) => setRows((rs) => rs.map((r2) => r2.id === id ? { ...r2, ...p } : r2));
@@ -57314,11 +57446,11 @@ import_strict.default.throws(() => createPanelPack([], panels.length), /Correct 
 var props = { open: true, onClose: () => {
 }, onAdd: () => {
 }, settings: DEFAULT_SETTINGS, startIndex: 0 };
-var html = (0, import_server.renderToStaticMarkup)((0, import_react3.createElement)(PanelPackDialog, props));
+var html = (0, import_server.renderToStaticMarkup)((0, import_react4.createElement)(PanelPackDialog, props));
 import_strict.default.match(html, /role="dialog"/);
 import_strict.default.match(html, /Add Pack of Panels/);
 import_strict.default.match(html, /Create 3 panels/);
-import_strict.default.equal((0, import_server.renderToStaticMarkup)((0, import_react3.createElement)(PanelPackDialog, { ...props, open: false })), "");
+import_strict.default.equal((0, import_server.renderToStaticMarkup)((0, import_react4.createElement)(PanelPackDialog, { ...props, open: false })), "");
 console.log("PASS panel-pack: render, append, unique IDs, quantities, decimal thickness, materials, unchanged drafts, atomic rejection");
 /*! Bundled license information:
 

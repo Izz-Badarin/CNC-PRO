@@ -25,12 +25,77 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 // tests/drawerHardware.regression.test.ts
 var import_strict = __toESM(require("node:assert/strict"), 1);
 
+// src/lib/atcTools.ts
+var ATC_TDB_TOOL_LIBRARY_ID = "atc-tools-tdb-v1";
+var ATC_OPERATION_TOOLING_RULES_ID = "atc-t3-clear-t4-cut-t5-clamp-drill-v3";
+var ATC_T3_LINEAR_CLEAR_TOOL_NUMBER = 3;
+var ATC_T4_CUT_TOOL_NUMBER = 4;
+var ATC_T5_CLAMP_DRILL_TOOL_NUMBER = 5;
+var ATC_DEFAULT_STEPOVER_PERCENT = 40;
+var ATC_MM_PER_SECOND_TO_MM_PER_MINUTE = 60;
+var ATC_TOOL_LIBRARY = [
+  { toolNumber: 1, name: "End Mill 3mm", diameter: 3, sourceValue: 13, sourceStepOverMm: 1.2, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 2, name: "End Mill 12.7 mm", diameter: 12.7, sourceValue: 5, sourceStepOverMm: 3.175, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 200, sourcePlungeRateMmPerSec: 70, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 3, name: "End Mill 6 mm", diameter: 6, sourceValue: 12, sourceStepOverMm: 2.4, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 4, name: "End Mill 4mm", diameter: 4, sourceValue: 13, sourceStepOverMm: 1.6, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 5, name: "End Mill 5. mm", diameter: 5, sourceValue: 13, sourceStepOverMm: 2, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 6, name: "End Mill 6 mm", diameter: 6, sourceValue: 12, sourceStepOverMm: 2.4, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 7, name: "1/2X6X21 R1.6", diameter: 6, sourceValue: 5, sourceStepOverMm: 2.4, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 150, sourcePlungeRateMmPerSec: 70, sourceDescription: "BIT TO MAKE CURVED" },
+  { toolNumber: 8, name: "Roundover 9.525mm", diameter: 9.525, sourceValue: 5, sourceStepOverMm: 0.667, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 80, sourcePlungeRateMmPerSec: 40, sourceDescription: "An example Roundover tool. Edit the parameters to suit the tool you are using." },
+  { toolNumber: 9, name: "Ball Nose 6 mm", diameter: 6, sourceValue: 6, sourceStepOverMm: 0.72, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 60, sourcePlungeRateMmPerSec: 40, sourceDescription: "Ball nosed tools are generally used for 3D Finish Machining, some V-carve applications and occasionally for roughing." },
+  { toolNumber: 10, name: "End Mill 19.05 mm", diameter: 19.05, sourceValue: 6, sourceStepOverMm: 6.668, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 100, sourcePlungeRateMmPerSec: 50, sourceDescription: "End mill can be used for Roughing, Area Clearance, Cutouts, Inlays and Profiling" },
+  { toolNumber: 11, name: "V-Bit 32 mm 90 degree", diameter: 32, sourceValue: 7, sourceStepOverMm: 8, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 70, sourcePlungeRateMmPerSec: 40, sourceDescription: "V-Bit tools are generally used for engraving V-style letters and for clearing backgrounds." },
+  { toolNumber: 12, name: "HAND 38", diameter: 38, sourceValue: 25, sourceStepOverMm: 13.3, sourceSpindleSpeedRpm: 15e3, sourceFeedRateMmPerSec: 100, sourcePlungeRateMmPerSec: 50 }
+];
+function createSyntecAtcProfile(id) {
+  const tools = ATC_TOOL_LIBRARY.map((tool) => ({
+    ...tool,
+    kind: tool.toolNumber === ATC_T5_CLAMP_DRILL_TOOL_NUMBER ? "drill" : "router",
+    enabled: tool.toolNumber === ATC_T3_LINEAR_CLEAR_TOOL_NUMBER || tool.toolNumber === ATC_T4_CUT_TOOL_NUMBER || tool.toolNumber === ATC_T5_CLAMP_DRILL_TOOL_NUMBER,
+    maxStepDown: tool.sourceValue ?? 0,
+    stepOverPercent: tool.sourceStepOverMm != null ? tool.sourceStepOverMm / tool.diameter * 100 : ATC_DEFAULT_STEPOVER_PERCENT,
+    spindleSpeed: tool.sourceSpindleSpeedRpm ?? 0,
+    feedRate: (tool.sourceFeedRateMmPerSec ?? 0) * ATC_MM_PER_SECOND_TO_MM_PER_MINUTE,
+    plungeRate: (tool.sourcePlungeRateMmPerSec ?? 0) * ATC_MM_PER_SECOND_TO_MM_PER_MINUTE
+  }));
+  const firstTool = tools.find((tool) => tool.toolNumber === ATC_T4_CUT_TOOL_NUMBER);
+  return {
+    id,
+    name: "Syntec ATC \xB7 ATC TOOLS.tdb",
+    controller: "syntec-atc",
+    toolLibraryId: ATC_TDB_TOOL_LIBRARY_ID,
+    operationToolingId: ATC_OPERATION_TOOLING_RULES_ID,
+    spindleSpeed: firstTool.spindleSpeed,
+    spindleSpeedConfigured: firstTool.spindleSpeed > 0,
+    toolDiameter: firstTool.diameter,
+    maxStepDown: firstTool.maxStepDown,
+    feedRate: firstTool.feedRate,
+    plungeRate: firstTool.plungeRate,
+    rapidRate: 0,
+    tools,
+    activeCutToolNumber: ATC_T4_CUT_TOOL_NUMBER,
+    activeDrillToolNumber: ATC_T5_CLAMP_DRILL_TOOL_NUMBER
+  };
+}
+
 // src/lib/defaults.ts
 var uid = () => Math.random().toString(36).slice(2, 10);
 var DEFAULT_PLY_ID = "ply-default";
 var DEFAULT_PLY_COLOR = "#b78a58";
 var DOMICILE_PROFILE_ID = "domicile-standard";
 var DEFAULT_DRAWER_PROFILE_ID = DOMICILE_PROFILE_ID;
+var DEFAULT_MACHINE_PROFILE_ID = "generic-router-estimate";
+function defaultMachineTools(toolDiameter = 4, maxStepDown = 3, feedRate = 2400, plungeRate = 600) {
+  return Array.from({ length: 12 }, (_, index) => {
+    const toolNumber = index + 1;
+    if (toolNumber === 1) return { toolNumber, name: "End mill", kind: "router", enabled: true, diameter: toolDiameter, maxStepDown, stepOverPercent: 40, spindleSpeed: 0, feedRate, plungeRate };
+    if (toolNumber === 2) return { toolNumber, name: "Drill bit", kind: "drill", enabled: true, diameter: 4.9, maxStepDown: 3, stepOverPercent: 40, spindleSpeed: 0, feedRate: 1200, plungeRate: 400 };
+    return { toolNumber, name: "", kind: "router", enabled: false, diameter: 4, maxStepDown: 3, stepOverPercent: 40, spindleSpeed: 0, feedRate: 2400, plungeRate: 600, passDepth: 3 };
+  });
+}
+var defaultMachineProfiles = () => [
+  createSyntecAtcProfile(DEFAULT_MACHINE_PROFILE_ID)
+];
 var STOCK_PLY_NAME = "Default Polyboard";
 var PLY_WHITE = "#f2f1ed";
 var defaultPlyMaterials = () => [
@@ -55,15 +120,24 @@ function plyMaterialById(S, id) {
 var plyMaterialOf = (S, cab2) => plyMaterialById(S, cab2.matId);
 var AVAILABLE_DRAWER_DEPTHS = [25, 30, 35, 40, 45, 50];
 var DEFAULT_SLIDE_HOLE_PATTERNS = {
+  "25": [39, 71, 167, 231],
+  "30": [39, 71, 167, 231],
+  "35": [39, 71, 167, 231],
+  "40": [39, 71, 167, 263],
+  "45": [39, 71, 167, 263],
+  "50": [39, 71, 263, 341],
+  // kitchen-mode drawers use a dedicated industry pattern (always 50cm slide)
+  kitchen: [38, 61, 261.5, 294.5]
+};
+var PREVIOUS_DEFAULT_SLIDE_HOLE_PATTERNS = {
   "25": [39, 71, 125, 217],
   "30": [39, 71, 150, 267],
   "35": [39, 71, 175, 317],
   "40": [39, 71, 200, 367],
   "45": [39, 71, 225, 417],
-  "50": [39, 71, 250, 467],
-  // kitchen-mode drawers use a dedicated industry pattern (always 50cm slide)
-  kitchen: [38, 61, 261.5, 294.5]
+  "50": [39, 71, 250, 467]
 };
+var LEGACY_SHARED_SLIDE_HOLE_PATTERN = [39, 71, 167, 231];
 function normalizeSlidePatterns(p) {
   const out = {};
   for (const k of [...AVAILABLE_DRAWER_DEPTHS.map(String), "kitchen"]) {
@@ -74,17 +148,185 @@ function normalizeSlidePatterns(p) {
 }
 function migrateSettings(raw) {
   const base = { ...DEFAULT_SETTINGS, ...raw ?? {} };
+  const savedMachineProfiles = Array.isArray(raw?.machineProfiles) ? raw.machineProfiles : defaultMachineProfiles();
+  const defaultAtcProfile = createSyntecAtcProfile("atc-migration-default");
+  base.machineProfiles = savedMachineProfiles.filter((profile2) => profile2 && typeof profile2.id === "string").map((profile2) => {
+    const legacySyntecAtcPreset = profile2.controller === "syntec-atc" && profile2.name === "Syntec ATC \xB7 ATC TOOLS.tdb" && !profile2.tools?.some((tool) => typeof tool.sourceDescription === "string" || Number.isFinite(tool.sourceValue));
+    const importedAtcToolLibrary = profile2.toolLibraryId === ATC_TDB_TOOL_LIBRARY_ID || profile2.name === "Syntec ATC \xB7 ATC TOOLS.tdb";
+    const migrateToTdbTools = !importedAtcToolLibrary;
+    const initializeReferenceToolData = !profile2.tools?.length || profile2.tools.some((tool) => !Number.isFinite(tool.stepOverPercent) || !Number.isFinite(tool.spindleSpeed));
+    const initializeAtcTooling = profile2.operationToolingId !== ATC_OPERATION_TOOLING_RULES_ID;
+    const savedProfileName = typeof profile2.name === "string" && profile2.name.trim() ? profile2.name.trim() : "Machine profile";
+    const tools = Array.from({ length: 12 }, (_, index) => {
+      const toolNumber = index + 1;
+      const savedTool = Array.isArray(profile2.tools) ? profile2.tools.find((tool) => tool.toolNumber === toolNumber) : void 0;
+      const sourceTool = ATC_TOOL_LIBRARY.find((tool) => tool.toolNumber === toolNumber);
+      const fallback = defaultAtcProfile.tools[index];
+      return {
+        ...fallback,
+        ...!migrateToTdbTools ? savedTool ?? {} : {},
+        toolNumber,
+        name: sourceTool?.name ?? fallback.name,
+        kind: toolNumber === ATC_T5_CLAMP_DRILL_TOOL_NUMBER ? "drill" : "router",
+        enabled: migrateToTdbTools ? fallback.enabled : initializeAtcTooling && [
+          ATC_T3_LINEAR_CLEAR_TOOL_NUMBER,
+          ATC_T4_CUT_TOOL_NUMBER,
+          ATC_T5_CLAMP_DRILL_TOOL_NUMBER
+        ].includes(toolNumber) ? true : typeof savedTool?.enabled === "boolean" ? savedTool.enabled : fallback.enabled,
+        diameter: sourceTool?.diameter ?? fallback.diameter,
+        sourceDescription: sourceTool?.sourceDescription,
+        sourceValue: sourceTool?.sourceValue,
+        sourceStepOverMm: sourceTool?.sourceStepOverMm,
+        sourceSpindleSpeedRpm: sourceTool?.sourceSpindleSpeedRpm,
+        sourceFeedRateMmPerSec: sourceTool?.sourceFeedRateMmPerSec,
+        sourcePlungeRateMmPerSec: sourceTool?.sourcePlungeRateMmPerSec,
+        maxStepDown: legacySyntecAtcPreset || migrateToTdbTools || initializeReferenceToolData ? fallback.maxStepDown : savedTool && Number.isFinite(savedTool.maxStepDown) && savedTool.maxStepDown > 0 ? savedTool.maxStepDown : fallback.maxStepDown,
+        stepOverPercent: initializeReferenceToolData || !savedTool || !Number.isFinite(savedTool.stepOverPercent) ? fallback.stepOverPercent : savedTool.stepOverPercent,
+        spindleSpeed: initializeReferenceToolData || !savedTool || !Number.isFinite(savedTool.spindleSpeed) ? fallback.spindleSpeed : savedTool.spindleSpeed,
+        feedRate: legacySyntecAtcPreset || migrateToTdbTools || initializeReferenceToolData ? fallback.feedRate : savedTool && Number.isFinite(savedTool.feedRate) && savedTool.feedRate > 0 ? savedTool.feedRate : fallback.feedRate,
+        plungeRate: legacySyntecAtcPreset || migrateToTdbTools || initializeReferenceToolData ? fallback.plungeRate : savedTool && Number.isFinite(savedTool.plungeRate) && savedTool.plungeRate > 0 ? savedTool.plungeRate : fallback.plungeRate,
+        passDepth: 0
+      };
+    });
+    const activeCutToolNumber = tools.find((tool) => tool.toolNumber === ATC_T4_CUT_TOOL_NUMBER)?.toolNumber ?? tools.find((tool) => tool.enabled && tool.kind === "router")?.toolNumber ?? 1;
+    const requestedDrillTool = tools.find(
+      (tool) => !initializeAtcTooling && tool.toolNumber === profile2.activeDrillToolNumber && tool.enabled && tool.kind === "drill"
+    );
+    const activeDrillToolNumber = requestedDrillTool?.toolNumber ?? tools.find((tool) => tool.enabled && tool.toolNumber === ATC_T5_CLAMP_DRILL_TOOL_NUMBER)?.toolNumber ?? 0;
+    return {
+      ...profile2,
+      id: profile2.id || uid(),
+      name: migrateToTdbTools && (savedProfileName === "GRBL router" || savedProfileName === "Generic router (estimate only)") ? "Syntec ATC \xB7 ATC TOOLS.tdb" : savedProfileName,
+      controller: "syntec-atc",
+      toolLibraryId: ATC_TDB_TOOL_LIBRARY_ID,
+      operationToolingId: ATC_OPERATION_TOOLING_RULES_ID,
+      spindleSpeedConfigured: initializeReferenceToolData ? defaultAtcProfile.spindleSpeedConfigured : !migrateToTdbTools && profile2.spindleSpeedConfigured === true,
+      spindleSpeed: initializeReferenceToolData ? defaultAtcProfile.spindleSpeed : !migrateToTdbTools && profile2.spindleSpeedConfigured === true && Number.isFinite(profile2.spindleSpeed) && profile2.spindleSpeed > 0 ? profile2.spindleSpeed : 0,
+      toolDiameter: defaultAtcProfile.toolDiameter,
+      maxStepDown: legacySyntecAtcPreset || migrateToTdbTools ? 0 : Number.isFinite(profile2.maxStepDown) ? profile2.maxStepDown : 0,
+      feedRate: legacySyntecAtcPreset || migrateToTdbTools ? 0 : Number.isFinite(profile2.feedRate) ? profile2.feedRate : 0,
+      plungeRate: legacySyntecAtcPreset || migrateToTdbTools ? 0 : Number.isFinite(profile2.plungeRate) ? profile2.plungeRate : 0,
+      rapidRate: legacySyntecAtcPreset || migrateToTdbTools ? 0 : Number.isFinite(profile2.rapidRate) ? profile2.rapidRate : 0,
+      tools,
+      activeCutToolNumber,
+      activeDrillToolNumber
+    };
+  }).map((profile2) => {
+    const firstTool = profile2.tools.find((tool) => tool.toolNumber === profile2.activeCutToolNumber);
+    return {
+      ...profile2,
+      toolDiameter: firstTool.diameter,
+      maxStepDown: firstTool.maxStepDown,
+      feedRate: firstTool.feedRate,
+      plungeRate: firstTool.plungeRate
+    };
+  });
+  const savedCncSimulation = raw?.cncSimulation;
+  const cncDefaults = DEFAULT_SETTINGS.cncSimulation;
+  const positiveCncValue = (value, fallback) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+  base.cncSimulation = {
+    safeZ: positiveCncValue(savedCncSimulation?.safeZ, cncDefaults.safeZ),
+    origin: savedCncSimulation?.origin === "bottom-right" || savedCncSimulation?.origin === "top-left" || savedCncSimulation?.origin === "top-right" ? savedCncSimulation.origin : cncDefaults.origin,
+    grooveDepth: positiveCncValue(savedCncSimulation?.grooveDepth, cncDefaults.grooveDepth),
+    tabCount: typeof savedCncSimulation?.tabCount === "number" && Number.isInteger(savedCncSimulation.tabCount) && savedCncSimulation.tabCount >= 2 ? savedCncSimulation.tabCount : cncDefaults.tabCount,
+    tabWidth: positiveCncValue(savedCncSimulation?.tabWidth, cncDefaults.tabWidth),
+    tabThickness: positiveCncValue(savedCncSimulation?.tabThickness, cncDefaults.tabThickness),
+    playbackSpeed: positiveCncValue(savedCncSimulation?.playbackSpeed, cncDefaults.playbackSpeed),
+    showToolEnvelope: typeof savedCncSimulation?.showToolEnvelope === "boolean" ? savedCncSimulation.showToolEnvelope : cncDefaults.showToolEnvelope,
+    showTabMarkers: typeof savedCncSimulation?.showTabMarkers === "boolean" ? savedCncSimulation.showTabMarkers : cncDefaults.showTabMarkers
+  };
+  for (const profile2 of base.machineProfiles) {
+    let activeCutTool = profile2.tools.find(
+      (tool) => tool.toolNumber === profile2.activeCutToolNumber && tool.enabled && tool.kind === "router"
+    );
+    if (!activeCutTool) {
+      activeCutTool = profile2.tools.find((tool) => tool.enabled && tool.kind === "router");
+      if (!activeCutTool) {
+        activeCutTool = profile2.tools.find((tool) => tool.toolNumber === 1);
+        const defaultRouter = defaultMachineTools(profile2.toolDiameter, profile2.maxStepDown, profile2.feedRate, profile2.plungeRate)[0];
+        Object.assign(activeCutTool, defaultRouter);
+      }
+      profile2.activeCutToolNumber = activeCutTool.toolNumber;
+    }
+    let activeDrillTool = profile2.activeDrillToolNumber === 0 ? void 0 : profile2.tools.find(
+      (tool) => tool.toolNumber === profile2.activeDrillToolNumber && tool.enabled && tool.kind === "drill"
+    );
+    if (profile2.activeDrillToolNumber !== 0 && !activeDrillTool) {
+      activeDrillTool = profile2.tools.find((tool) => tool.toolNumber === 2 && tool.toolNumber !== activeCutTool.toolNumber);
+      if (!activeDrillTool) {
+        activeDrillTool = profile2.tools.find((tool) => tool.toolNumber !== activeCutTool.toolNumber);
+      }
+      const defaultDrill = defaultMachineTools()[1];
+      Object.assign(activeDrillTool, defaultDrill);
+      profile2.activeDrillToolNumber = activeDrillTool.toolNumber;
+    }
+    const firstTool = profile2.tools.find((tool) => tool.toolNumber === 1);
+    profile2.toolDiameter = firstTool.diameter;
+    profile2.maxStepDown = firstTool.maxStepDown;
+    profile2.feedRate = firstTool.feedRate;
+    profile2.plungeRate = firstTool.plungeRate;
+  }
+  if (!base.machineProfiles.length) base.machineProfiles = defaultMachineProfiles();
+  if (!base.machineProfiles.some((profile2) => profile2.id === base.activeMachineProfileId)) {
+    base.activeMachineProfileId = base.machineProfiles[0].id;
+  }
+  base.toolpathValidationRecords = Array.isArray(raw?.toolpathValidationRecords) ? raw.toolpathValidationRecords.filter(
+    (record) => !!record && typeof record.id === "string" && typeof record.jobName === "string" && typeof record.partKey === "string" && typeof record.geometrySignature === "string" && typeof record.profileId === "string" && Number.isFinite(record.appCutDistanceMm) && Number.isFinite(record.appEstimatedSeconds) && Number.isFinite(record.referenceCutDistanceMm) && Number.isFinite(record.referenceSeconds) && typeof record.recordedAt === "string"
+  ) : [];
+  if (raw?.drawerBottomThk == null) base.drawerBottomThk = base.backThk;
+  if (raw?.kitchenDrawerBoxThk == null) base.kitchenDrawerBoxThk = base.bodyThk;
   const patArr = raw?.slideHolePattern;
-  if (Array.isArray(patArr) && patArr.length) {
+  const savedPatterns = raw?.slideHolePatterns;
+  if ((!savedPatterns || typeof savedPatterns !== "object" || Array.isArray(savedPatterns)) && Array.isArray(patArr) && patArr.length) {
     base.slideHolePatterns = Object.fromEntries(AVAILABLE_DRAWER_DEPTHS.map((k) => [String(k), patArr.map(Number)]));
   }
   base.slideHolePatterns = normalizeSlidePatterns(base.slideHolePatterns);
+  const lengthKeys = AVAILABLE_DRAWER_DEPTHS.map(String);
+  const legacyPatternRepeatedForEveryLength = !Array.isArray(patArr) && lengthKeys.every(
+    (key) => JSON.stringify(base.slideHolePatterns[key]) === JSON.stringify(LEGACY_SHARED_SLIDE_HOLE_PATTERN)
+  );
+  if (legacyPatternRepeatedForEveryLength) {
+    for (const key of lengthKeys) base.slideHolePatterns[key] = [...DEFAULT_SLIDE_HOLE_PATTERNS[key]];
+  }
+  for (const key of lengthKeys) {
+    if (JSON.stringify(base.slideHolePatterns[key]) === JSON.stringify(PREVIOUS_DEFAULT_SLIDE_HOLE_PATTERNS[key])) {
+      base.slideHolePatterns[key] = [...DEFAULT_SLIDE_HOLE_PATTERNS[key]];
+    }
+  }
   base.drawerProfiles = normalizeDrawerProfiles(raw?.drawerProfiles ?? [{
     ...domicileProfile(),
     holePatterns: Object.fromEntries(AVAILABLE_DRAWER_DEPTHS.map((cm) => [String(cm), [...base.slideHolePatterns[String(cm)]]]))
   }]);
   if (!base.drawerProfiles.some((p) => p.id === base.defaultDrawerProfileId && !p.archived)) {
     base.defaultDrawerProfileId = DOMICILE_PROFILE_ID;
+  }
+  const domicile = base.drawerProfiles.find((profile2) => profile2.id === DOMICILE_PROFILE_ID);
+  if (domicile) {
+    const profilePatternsAreSame = lengthKeys.every((key) => {
+      const current = domicile.parametersByLength?.[key]?.holePatternX ?? domicile.holePatterns[key];
+      const first = domicile.parametersByLength?.[lengthKeys[0]]?.holePatternX ?? domicile.holePatterns[lengthKeys[0]];
+      return JSON.stringify(current) === JSON.stringify(first);
+    });
+    base.drawerProfiles = base.drawerProfiles.map((profile2) => {
+      if (profile2.id !== DOMICILE_PROFILE_ID) return profile2;
+      let holePatterns = profile2.holePatterns;
+      let parametersByLength = profile2.parametersByLength ?? {};
+      let changed = false;
+      for (const cm of AVAILABLE_DRAWER_DEPTHS) {
+        const key = String(cm);
+        const current = profile2.parametersByLength?.[key]?.holePatternX ?? profile2.holePatterns[key];
+        const untouchedDefault = JSON.stringify(current) === JSON.stringify(DEFAULT_SLIDE_HOLE_PATTERNS[key]) || JSON.stringify(current) === JSON.stringify(PREVIOUS_DEFAULT_SLIDE_HOLE_PATTERNS[key]);
+        const duplicateLegacyPattern = profilePatternsAreSame && JSON.stringify(base.slideHolePatterns[key]) !== JSON.stringify(current);
+        if (untouchedDefault && JSON.stringify(current) !== JSON.stringify(base.slideHolePatterns[key]) || duplicateLegacyPattern) {
+          if (!changed) holePatterns = { ...profile2.holePatterns };
+          if (!changed) parametersByLength = { ...parametersByLength };
+          holePatterns[key] = [...base.slideHolePatterns[key]];
+          parametersByLength[key] = { ...parametersByLength[key] ?? {}, holePatternX: [...base.slideHolePatterns[key]] };
+          changed = true;
+        }
+      }
+      return changed ? { ...profile2, holePatterns, parametersByLength } : profile2;
+    });
   }
   base.sheetW = 2440;
   base.sheetH = 1220;
@@ -117,6 +359,7 @@ var DEFAULT_SETTINGS = {
   glassThk: 19,
   // glass / aluminum door front thickness (deducted from carcass depth)
   drawerThk: 16.5,
+  drawerBottomThk: 5,
   bitDiameter: 4,
   holeDiameter: 4.9,
   slideHoleDiameter: 4.9,
@@ -160,7 +403,7 @@ var DEFAULT_SETTINGS = {
   glassColor: "#bcd8e8",
   glassOpacity: 0.32,
   frameColor: "#c9ccd4",
-  sheetMargin: 10,
+  sheetMargin: 4.1,
   partClearance: 4.1,
   maxSheets: 50,
   timeBudget: 8,
@@ -196,23 +439,63 @@ var DEFAULT_SETTINGS = {
   drawerBoxBackDeduct: 49,
   drawerBoxHiddenExtra: 50,
   drawerBoxDepthFix: 7,
+  drawerSideHeightDeduct: 50,
+  drawerFrontBackHeightDeduct: 25,
+  drawerSideMinHeight: 60,
+  drawerFrontBackMinHeight: 40,
+  drawerBoxMinWidth: 100,
+  drawerBoxMinDepth: 50,
+  drawerGrooveMinLength: 20,
+  drawerBottomWidthExtra: 18,
+  drawerCornerHoleOffset: 7,
+  drawerCornerHoleDiameter: 6,
+  kitchenDrawerBottomWidthDeduct: 108,
+  kitchenDrawerBackWidthDeduct: 120,
+  kitchenDrawerHiddenExtra: 50,
+  kitchenDrawerBottomDepthDeduct: 5,
+  kitchenDrawerMinWidth: 120,
+  kitchenDrawerMinDepth: 60,
+  kitchenDrawerBottomThicknessRatio: 0.8,
+  kitchenDrawerBoxThk: 16.5,
+  kitchenDrawerBottomYOffset: 34,
+  kitchenDrawerBackMaxHeight: 120,
+  kitchenDrawerBackYOffset: 80,
+  kitchenDrawerBackInset: 10,
+  kitchenDrawerBackHeightThreshold: 200,
+  kitchenDrawerBackHeightShort: 68,
+  kitchenDrawerBackHeightTall: 183,
   // drawer slide HARDWARE profiles — DOMICILE ships built in (unverified/local)
   drawerProfiles: defaultDrawerProfiles(),
   defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
   // BOM waste / loss allowance — every net BOM qty gets an "order" qty on top
-  bomWastePct: 10
+  bomWastePct: 10,
+  machineProfiles: defaultMachineProfiles(),
+  activeMachineProfileId: DEFAULT_MACHINE_PROFILE_ID,
+  cncSimulation: {
+    safeZ: 50,
+    origin: "bottom-left",
+    grooveDepth: 6,
+    tabCount: 4,
+    tabWidth: 12,
+    tabThickness: 2,
+    playbackSpeed: 1,
+    showToolEnvelope: true,
+    showTabMarkers: true
+  },
+  toolpathValidationRecords: []
 };
 function wastePctOf(S) {
   const v = Number(S?.bomWastePct);
   return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 10;
 }
+var DEFAULT_SLIDE_CM = 50;
 var DRAWER_HOLE_PATTERNS = {
-  25: [39, 71, 125, 217],
-  30: [39, 71, 150, 267],
-  35: [39, 71, 175, 317],
-  40: [39, 71, 200, 367],
-  45: [39, 71, 225, 417],
-  50: [39, 71, 250, 467]
+  25: [39, 71, 167, 231],
+  30: [39, 71, 167, 231],
+  35: [39, 71, 167, 231],
+  40: [39, 71, 167, 263],
+  45: [39, 71, 167, 263],
+  50: [39, 71, 263, 341]
 };
 var FIRST_DRAWER_HOLE_HEIGHT = 60;
 var DRAWER_HEIGHT_INCREMENT = 55;
@@ -221,6 +504,11 @@ function getDrawerHolePattern(slideDepthCm) {
   if (DRAWER_HOLE_PATTERNS[d]) return DRAWER_HOLE_PATTERNS[d];
   const lower = [...AVAILABLE_DRAWER_DEPTHS].reverse().find((x) => x <= d);
   return DRAWER_HOLE_PATTERNS[lower ?? AVAILABLE_DRAWER_DEPTHS[0]];
+}
+function findNearestDrawerDepth(depthMm) {
+  const cm = depthMm / 10;
+  for (let i = AVAILABLE_DRAWER_DEPTHS.length - 1; i >= 0; i--) if (AVAILABLE_DRAWER_DEPTHS[i] <= cm) return AVAILABLE_DRAWER_DEPTHS[i];
+  return AVAILABLE_DRAWER_DEPTHS[0];
 }
 var KITCHEN_SLIDE_CM = 50;
 var KITCHEN_SLIDE_PATTERN = [38, 61, 261.5, 294.5];
@@ -257,6 +545,72 @@ function migrateDrawerProfile(p, fallbackId) {
   }
   const back = Number(p?.boxBackDeduct);
   const depthFix = Number(p?.boxDepthFix);
+  const normalizeLengthValues = (values) => {
+    if (!values || typeof values !== "object" || Array.isArray(values)) return {};
+    return Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [String(posInt(key)), Number(value)]).filter(([key, value]) => key !== "0" && Number.isFinite(value) && value >= 0)
+    );
+  };
+  const rawParameters = p?.parametersByLength && typeof p.parametersByLength === "object" ? p.parametersByLength : {};
+  const parameterKeys = [
+    "drawerThk",
+    "drawerBottomThk",
+    "drawerSideHeightDeduct",
+    "drawerFrontBackHeightDeduct",
+    "drawerSideMinHeight",
+    "drawerFrontBackMinHeight",
+    "drawerBoxMinWidth",
+    "drawerBoxMinDepth",
+    "drawerGrooveMinLength",
+    "drawerBottomWidthExtra",
+    "drawerCornerHoleOffset",
+    "drawerCornerHoleDiameter",
+    "hiddenFrontDeduct",
+    "hiddenFrontInset",
+    "slideHoleDiameter",
+    "grooveWidth",
+    "grooveFromBottom",
+    "grooveShorter",
+    "drawerHoleYStart",
+    "drawerHoleYStep",
+    "kitchenHoleYStart",
+    "kitchenHoleLastOffset",
+    "drawerBoxFrontDeduct",
+    "drawerBoxBackDeduct",
+    "drawerBoxHiddenExtra",
+    "drawerBoxDepthFix",
+    "kitchenDrawerBottomWidthDeduct",
+    "kitchenDrawerBackWidthDeduct",
+    "kitchenDrawerHiddenExtra",
+    "kitchenDrawerBottomDepthDeduct",
+    "kitchenDrawerMinWidth",
+    "kitchenDrawerMinDepth",
+    "kitchenDrawerBottomThicknessRatio",
+    "kitchenDrawerBoxThk",
+    "kitchenDrawerBottomYOffset",
+    "kitchenDrawerBackMaxHeight",
+    "kitchenDrawerBackYOffset",
+    "kitchenDrawerBackInset",
+    "kitchenDrawerBackHeightThreshold",
+    "kitchenDrawerBackHeightShort",
+    "kitchenDrawerBackHeightTall"
+  ];
+  const parametersByLength = Object.fromEntries(Object.entries(rawParameters).flatMap(([rawKey, rawValue]) => {
+    const key = String(posInt(rawKey));
+    if (key === "0" || !rawValue || typeof rawValue !== "object") return [];
+    const values = rawValue;
+    const params = {};
+    for (const field of parameterKeys) {
+      const value = Number(values[field]);
+      if (values[field] != null && Number.isFinite(value) && value >= 0) params[field] = value;
+    }
+    const pattern = values.holePatternX;
+    if (Array.isArray(pattern)) {
+      const cleanPattern = pattern.map(Number).filter((value) => Number.isFinite(value) && value > 0);
+      if (cleanPattern.length) params.holePatternX = cleanPattern;
+    }
+    return Object.keys(params).length ? [[key, params]] : [];
+  }));
   return {
     id: typeof p?.id === "string" && p.id.trim() ? p.id : fallbackId ?? uid(),
     brand: String(p?.brand ?? "").trim() || "DOMICILE",
@@ -267,9 +621,44 @@ function migrateDrawerProfile(p, fallbackId) {
     source: String(p?.source ?? "").trim() || void 0,
     boxBackDeduct: p?.boxBackDeduct != null && Number.isFinite(back) && back >= 0 ? back : void 0,
     boxDepthFix: p?.boxDepthFix != null && Number.isFinite(depthFix) && depthFix >= 0 ? depthFix : void 0,
+    boxBackDeductByLength: normalizeLengthValues(p?.boxBackDeductByLength),
+    boxDepthFixByLength: normalizeLengthValues(p?.boxDepthFixByLength),
+    parametersByLength,
     notes: String(p?.notes ?? "").trim() || void 0,
     archived: p?.archived === true
   };
+}
+function validateDrawerProfile(profile2) {
+  const issues = [];
+  for (const lengthCm of profile2.lengthsCm) {
+    const key = String(lengthCm);
+    const maxMm = lengthCm * 10;
+    const pattern = profile2.parametersByLength?.[key]?.holePatternX ?? profile2.holePatterns[key];
+    if (!Array.isArray(pattern) || pattern.length === 0) {
+      issues.push({ level: "warning", lengthCm, message: `${maxMm}mm slide has no profile hole pattern and will use the project drilling table.` });
+      continue;
+    }
+    const invalid = pattern.filter((position) => !Number.isFinite(position) || position <= 0 || position >= maxMm);
+    if (invalid.length) {
+      issues.push({ level: "error", lengthCm, message: `${maxMm}mm profile hole positions must be positive and below ${maxMm}mm (${invalid.join(", ")}mm are invalid).` });
+    }
+    if (new Set(pattern).size !== pattern.length) {
+      issues.push({ level: "error", lengthCm, message: `${maxMm}mm profile hole pattern contains duplicate positions.` });
+    }
+    if (pattern.some((position, index) => index > 0 && position <= pattern[index - 1])) {
+      issues.push({ level: "warning", lengthCm, message: `${maxMm}mm profile hole positions are not in increasing order.` });
+    }
+    const depthOffset = profile2.parametersByLength?.[key]?.drawerBoxDepthFix ?? profile2.boxDepthFixByLength?.[key] ?? profile2.boxDepthFix;
+    if (depthOffset !== void 0 && depthOffset >= maxMm) {
+      issues.push({ level: "warning", lengthCm, message: `${maxMm}mm box depth offset leaves no usable drawer depth.` });
+    }
+  }
+  for (const key of Object.keys(profile2.holePatterns)) {
+    if (!profile2.lengthsCm.includes(Number(key))) {
+      issues.push({ level: "warning", message: `Hole pattern for ${Number(key) * 10}mm is stored but that slide length is not enabled in this profile.` });
+    }
+  }
+  return issues;
 }
 function normalizeDrawerProfiles(list) {
   const seen = /* @__PURE__ */ new Set();
@@ -283,6 +672,21 @@ function normalizeDrawerProfiles(list) {
   if (!out.some((p) => p.id === DOMICILE_PROFILE_ID)) out.unshift(domicileProfile());
   return out;
 }
+function updateSlideHolePattern(settings2, key, positions) {
+  const slideHolePatterns = normalizeSlidePatterns({ ...settings2.slideHolePatterns, [key]: positions });
+  if (key === "kitchen") return { ...settings2, slideHolePatterns };
+  const drawerProfiles = normalizeDrawerProfiles(settings2.drawerProfiles).map(
+    (profile2) => profile2.id === DOMICILE_PROFILE_ID ? {
+      ...profile2,
+      holePatterns: { ...profile2.holePatterns, [key]: [...slideHolePatterns[key]] },
+      parametersByLength: {
+        ...profile2.parametersByLength ?? {},
+        [key]: { ...profile2.parametersByLength?.[key] ?? {}, holePatternX: [...slideHolePatterns[key]] }
+      }
+    } : profile2
+  );
+  return { ...settings2, slideHolePatterns, drawerProfiles };
+}
 function resolveDrawerProfile(id, S) {
   const list = normalizeDrawerProfiles(S?.drawerProfiles);
   return list.find((p) => p.id === id) ?? list.find((p) => p.id === S?.defaultDrawerProfileId) ?? list.find((p) => p.id === DOMICILE_PROFILE_ID) ?? list[0];
@@ -290,11 +694,48 @@ function resolveDrawerProfile(id, S) {
 function profileSignature(p) {
   if (!p) return "";
   const lens = [...p.lengthsCm].sort((a, b) => a - b);
-  const pats = lens.map((l) => `${l}:${(p.holePatterns[String(l)] ?? []).join(",")}`);
+  const pats = lens.map((l) => {
+    const key = String(l);
+    const pattern = `${l}:${(p.holePatterns[key] ?? []).join(",")}`;
+    const back = p.boxBackDeductByLength?.[key];
+    const depth = p.boxDepthFixByLength?.[key];
+    const legacyDimensions = back === void 0 && depth === void 0 ? "" : `:b${back ?? "-"}:d${depth ?? "-"}`;
+    const configured = p.parametersByLength?.[key];
+    const parameterDimensions = configured && Object.keys(configured).length ? `:p${JSON.stringify(configured)}` : "";
+    return `${pattern}${legacyDimensions}${parameterDimensions}`;
+  });
   return `b${p.boxBackDeduct ?? "-"}|d${p.boxDepthFix ?? "-"}|${pats.join("|")}`;
 }
+function slideDepthForCabinet(carcassDepthMm, isKitchen = false) {
+  if (isKitchen) {
+    if (carcassDepthMm > 500) return 50;
+    if (carcassDepthMm >= 460) return 45;
+  }
+  return findNearestDrawerDepth(Math.max(0, carcassDepthMm - 15));
+}
 var DOOR_GAP_BETWEEN_DOUBLE = 3;
+var HINGE_BRANDS = ["Blum Clip Top", "Blum Clip Top Blumotion", "Universal 35mm"];
 var doorHingeCount = (doorH) => doorH < 900 ? 2 : doorH < 1800 ? 3 : doorH < 2400 ? 4 : doorH < 3e3 ? 5 : 6;
+var mkDoor = (type = "single", p) => ({
+  type,
+  style: "overlay",
+  swing: "left",
+  material: "mdf",
+  mdfThk: DEFAULT_SETTINGS.mdfThk,
+  hingeBrand: HINGE_BRANDS[0],
+  hasHandle: true,
+  handlePos: "top",
+  ...p
+});
+var mkDrawer = (frontHeight = 200, p) => ({
+  id: uid(),
+  frontHeight,
+  hidden: false,
+  slideDepthCm: DEFAULT_SLIDE_CM,
+  frontMdf: false,
+  // MDF fronts are opt-in for every drawer
+  ...p
+});
 var mkColumn = (p) => ({
   id: uid(),
   width: 0,
@@ -308,8 +749,13 @@ var mkColumn = (p) => ({
 var TYPE_META = {
   custom: { label: "Custom Cabinet", desc: "Blank cabinet \u2014 configure everything", dims: [600, 720, 560], kick: true, kitchen: false },
   base: { label: "Base Unit", desc: "Floor unit with toe kick", dims: [600, 720, 560], kick: true, kitchen: true },
+  doorBase: { label: "Door Base", desc: "Floor unit with double doors and shelf", dims: [600, 720, 560], kick: true, kitchen: true },
+  sinkBase: { label: "Sink Base", desc: "Double-door floor unit with clear interior", dims: [900, 720, 560], kick: true, kitchen: true },
+  cooktopBase: { label: "Cooktop Drawer Base", desc: "Shallow top drawer and two deep drawers", dims: [800, 720, 560], kick: true, kitchen: true },
   wall: { label: "Wall Unit", desc: "No kick, wall hung", dims: [600, 720, 350], kick: false, kitchen: true },
+  openWall: { label: "Open Wall Shelves", desc: "Wall-mounted open shelving", dims: [600, 720, 350], kick: false, kitchen: true },
   tall: { label: "Tall Unit", desc: "Pantry / oven housing", dims: [600, 2100, 560], kick: true, kitchen: true },
+  fridgeHousing: { label: "Refrigerator Housing", desc: "Full-height appliance opening with top storage", dims: [900, 2100, 650], kick: true, kitchen: true },
   cornerBase: { label: "Corner Base", desc: "5-sided pentagon footprint", dims: [900, 720, 900], kick: true, kitchen: true },
   cornerWall: { label: "Corner Wall", desc: "5-sided, wall hung", dims: [700, 720, 700], kick: false, kitchen: true },
   baseDoorFixed: { label: "Base + Door & Fixed", desc: "Door over fixed panel", dims: [600, 720, 560], kick: true, kitchen: false },
@@ -375,18 +821,50 @@ function defaultRows(type, height, width, S = DEFAULT_SETTINGS) {
   switch (type) {
     case "custom":
       return [row(BH, [mkColumn({ shelves: Math.max(1, shel(BH)) })])];
+    case "doorBase":
+      return [row(BH, [mkColumn({ shelves: Math.max(1, shel(BH)), door: mkDoor("double") })])];
+    case "sinkBase":
+      return [row(BH, [mkColumn({ door: mkDoor("double") })])];
+    case "cooktopBase": {
+      const top = Math.round(BH * 0.2);
+      const middle = Math.round(BH * 0.34);
+      const drawers = [top, middle, BH - top - middle].map((frontHeight) => mkDrawer(frontHeight, { frontMdf: true }));
+      return [row(BH, [mkColumn({ drawers })])];
+    }
     case "wall":
-      return [row(BH, [mkColumn({ shelves: Math.max(1, shel(BH)) })])];
-    case "base":
+      return [row(BH, [mkColumn({ shelves: Math.max(2, shel(BH)) })])];
+    case "openWall":
+      return [row(BH, [mkColumn({ shelves: Math.max(2, shel(BH)) })])];
+    case "base": {
+      const top = Math.round(BH * 0.22);
+      const middle = Math.round(BH * 0.34);
+      const bottom = BH - top - middle;
+      const drawers = [top, middle, bottom].map((frontHeight) => mkDrawer(frontHeight, { frontMdf: true }));
+      return [row(BH, [mkColumn({ drawers })])];
+    }
     case "L":
     case "C":
       return [row(BH, [mkColumn({ shelves: Math.max(1, shel(BH)) })])];
     case "tall": {
-      const lower = Math.round(BH * 0.62);
-      return [
-        row(lower, [mkColumn({ shelves: shel(lower) })]),
-        row(BH - lower, [mkColumn({ shelves: shel(BH - lower) })])
+      const scale = Math.min(1, BH / 1600);
+      const drawerHeights = [300, 300, 600].map((v) => Math.round(v * scale));
+      const microwaveH = Math.round(1600 * scale) - drawerHeights.reduce((sum, v) => sum + v, 0);
+      const zones = [
+        row(drawerHeights[0], [mkColumn({ drawers: [mkDrawer(drawerHeights[0], { frontMdf: true })] })]),
+        row(drawerHeights[1], [mkColumn({ drawers: [mkDrawer(drawerHeights[1], { frontMdf: true })] })]),
+        row(drawerHeights[2], [mkColumn()]),
+        row(microwaveH, [mkColumn()])
       ];
+      const storageH = BH - drawerHeights.reduce((sum, v) => sum + v, 0) - microwaveH;
+      if (storageH > 0) zones.push(row(storageH, [mkColumn({ shelves: shel(storageH) })]));
+      return zones;
+    }
+    case "fridgeHousing": {
+      const applianceH = Math.min(1800, BH);
+      const storageH = BH - applianceH;
+      const zones = [row(applianceH, [mkColumn()])];
+      if (storageH > 0) zones.push(row(storageH, [mkColumn({ shelves: shel(storageH) })]));
+      return zones;
     }
     case "cornerBase":
     case "cornerWall":
@@ -397,7 +875,7 @@ function defaultRows(type, height, width, S = DEFAULT_SETTINGS) {
     }
   }
 }
-function makeCabinet(type, w, h, d, name) {
+function makeCabinet(type, w, h, d, name, settings2 = DEFAULT_SETTINGS) {
   const meta = TYPE_META[type];
   void meta;
   const W = Math.max(120, Math.round(w));
@@ -415,10 +893,11 @@ function makeCabinet(type, w, h, d, name) {
     // kitchen mode is OFF until the user turns it on
     hasToeKick: false,
     // toe kick is OFF until the user enables it
-    hasFronts: false,
-    // MDF fronts are OFF until the user adds a door / enables a front
+    hasFronts: ["base", "tall", "doorBase", "sinkBase", "cooktopBase"].includes(type),
     hasBack: true,
-    rows: defaultRows(type, H, W),
+    // New cabinets start with toe kicks OFF, so the first row set must fill the
+    // full cabinet height. The Edit tab resizes rows when a kick is enabled.
+    rows: defaultRows(type, H, W, { ...settings2, kickHeight: 0 }),
     ...DEFAULT_CUTS
   };
 }
@@ -454,6 +933,188 @@ function nextCopyName(name, taken = []) {
   while (used.has(out)) out = build(++n);
   return out;
 }
+var SETTINGS_META = [
+  { key: "bodyThk", label: "Body / box plywood thickness", unit: "mm", group: "Materials" },
+  { key: "mdfThk", label: "MDF door & drawer front thickness", unit: "mm", group: "Materials" },
+  { key: "backThk", label: "Back panel thickness", unit: "mm", group: "Materials" },
+  { key: "glassThk", label: "Glass / aluminum front thickness", unit: "mm", group: "Materials" },
+  { key: "drawerThk", label: "Drawer box side thickness", unit: "mm", group: "Materials" },
+  { key: "hiddenFrontDeduct", label: "Hidden drawer front deduction (57 new / 90 legacy)", unit: "mm", group: "Construction" },
+  { key: "hiddenFrontInset", label: "Hidden drawer front inlay depth", unit: "mm", group: "Construction" },
+  { key: "bitDiameter", label: "Router bit diameter", unit: "mm", group: "Drilling" },
+  { key: "holeDiameter", label: "Shelf pin hole diameter", unit: "mm", group: "Drilling" },
+  { key: "slideHoleDiameter", label: "Drawer slide hole diameter", unit: "mm", group: "Drilling" },
+  { key: "grooveWidth", label: "Drawer groove width", unit: "mm", group: "Drilling" },
+  { key: "grooveFromBottom", label: "Groove distance from bottom", unit: "mm", group: "Drilling" },
+  { key: "grooveShorter", label: "Groove shorter than slider by", unit: "mm", group: "Drilling" },
+  { key: "slotWidth", label: "Linear slot width (side panels)", unit: "mm", group: "Drilling" },
+  { key: "slotFromFront", label: "Linear slot center from front edge", unit: "mm", group: "Drilling" },
+  { key: "drawerHoleYStart", label: "First drawer slide-hole Y (from bottom)", unit: "mm", group: "Drilling" },
+  { key: "drawerHoleYStep", label: "Drawer slide-hole Y step", unit: "mm", group: "Drilling" },
+  { key: "kitchenHoleYStart", label: "Kitchen drawer \u2014 first slide-hole Y (from bottom)", unit: "mm", group: "Kitchen drawer" },
+  { key: "kitchenHoleLastOffset", label: "Kitchen drawer \u2014 last slide-hole offset", unit: "mm", group: "Kitchen drawer" },
+  { key: "drawerBoxFrontDeduct", label: "Drawer box width \u2212 front (divider)", unit: "mm", group: "Drilling" },
+  { key: "drawerBoxBackDeduct", label: "Drawer box width \u2212 back", unit: "mm", group: "Drilling" },
+  { key: "drawerBoxHiddenExtra", label: "Drawer box width \u2212 extra (hidden)", unit: "mm", group: "Drilling" },
+  { key: "drawerBoxDepthFix", label: "Drawer box depth = slide \u2212 offset", unit: "mm", group: "Drilling" },
+  { key: "drawerBottomThk", label: "Drawer bottom sheet thickness", unit: "mm", group: "Drawer construction" },
+  { key: "drawerSideHeightDeduct", label: "Drawer side height deduction from front", unit: "mm", group: "Drawer construction" },
+  { key: "drawerFrontBackHeightDeduct", label: "Drawer front/back height deduction from side", unit: "mm", group: "Drawer construction" },
+  { key: "drawerSideMinHeight", label: "Minimum drawer side height", unit: "mm", group: "Drawer construction" },
+  { key: "drawerFrontBackMinHeight", label: "Minimum drawer front/back height", unit: "mm", group: "Drawer construction" },
+  { key: "drawerBoxMinWidth", label: "Minimum drawer box width", unit: "mm", group: "Drawer construction" },
+  { key: "drawerBoxMinDepth", label: "Minimum drawer box depth", unit: "mm", group: "Drawer construction" },
+  { key: "drawerGrooveMinLength", label: "Minimum drawer groove length", unit: "mm", group: "Drawer construction" },
+  { key: "drawerBottomWidthExtra", label: "Drawer bottom width extra", unit: "mm", group: "Drawer construction" },
+  { key: "drawerCornerHoleOffset", label: "Drawer connector hole inset", unit: "mm", group: "Drawer construction" },
+  { key: "drawerCornerHoleDiameter", label: "Drawer connector hole diameter", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBottomWidthDeduct", label: "Kitchen drawer bottom width deduction", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackWidthDeduct", label: "Kitchen drawer back width deduction", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerHiddenExtra", label: "Kitchen hidden drawer extra width deduction", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBottomDepthDeduct", label: "Kitchen drawer bottom depth deduction", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerMinWidth", label: "Minimum kitchen drawer width", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerMinDepth", label: "Minimum kitchen drawer depth", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBottomThicknessRatio", label: "Kitchen drawer bottom thickness ratio", unit: "ratio", group: "Drawer construction" },
+  { key: "kitchenDrawerBoxThk", label: "Kitchen drawer box thickness", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBottomYOffset", label: "Kitchen drawer bottom vertical position", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackMaxHeight", label: "Maximum kitchen drawer back height", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackYOffset", label: "Kitchen drawer back vertical position", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackInset", label: "Kitchen drawer back depth inset", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackHeightThreshold", label: "Kitchen drawer back height threshold", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackHeightShort", label: "Kitchen drawer back height below threshold", unit: "mm", group: "Drawer construction" },
+  { key: "kitchenDrawerBackHeightTall", label: "Kitchen drawer back height above threshold", unit: "mm", group: "Drawer construction" },
+  { key: "dividerDeduct", label: "Vertical divider height deduction", unit: "mm", group: "Construction" },
+  { key: "shelfGapMin", label: "Shelf gap minimum", unit: "mm", group: "Shelf system" },
+  { key: "shelfGapMax", label: "Shelf gap maximum", unit: "mm", group: "Shelf system" },
+  { key: "shelfGapTarget", label: "Shelf gap target", unit: "mm", group: "Shelf system" },
+  { key: "shelfIncrease", label: "Shelf width shaving", unit: "mm", group: "Shelf system" },
+  { key: "shelfFrontSetback", label: "Shelf front setback", unit: "mm", group: "Shelf system" },
+  { key: "shelfHoleCenter", label: "Pin column offset from edges", unit: "mm", group: "Shelf system" },
+  { key: "shelfHoleSpacing", label: "Pin hole spacing", unit: "mm", group: "Shelf system" },
+  { key: "shelfHolesPerSide", label: "Pin holes per shelf position", unit: "n", group: "Shelf system" },
+  { key: "kickHeight", label: "Toe kick height", unit: "mm", group: "Construction" },
+  { key: "kickDepth", label: "Toe kick recess depth", unit: "mm", group: "Construction" },
+  { key: "doorGap", label: "Front reveal gap", unit: "mm", group: "Construction" },
+  { key: "sheetMargin", label: "Sheet edge margin", unit: "mm", group: "Nesting" },
+  { key: "partClearance", label: "Part clearance (kerf)", unit: "mm", group: "Nesting" },
+  { key: "maxSheets", label: "Max sheets per material", unit: "n", group: "Nesting" },
+  { key: "timeBudget", label: "Optimizer time budget", unit: "s/group", group: "Nesting" },
+  { key: "sheetFullThreshold", label: "Sheet full threshold (0\u20131)", unit: "ratio", group: "Nesting" },
+  { key: "minOffcut", label: "Min offcut dimension", unit: "mm", group: "Nesting" },
+  { key: "bomWastePct", label: "BOM waste / loss allowance (net \u2192 order qty)", unit: "%", group: "BOM" }
+];
+function validateSettings(settings2) {
+  const issues = [];
+  const machineProfileIds = /* @__PURE__ */ new Set();
+  for (const profile2 of settings2.machineProfiles ?? []) {
+    const usesImportedTdb = profile2.toolLibraryId === ATC_TDB_TOOL_LIBRARY_ID;
+    let hasUnsetTdbMachineData = false;
+    if (!profile2.id || machineProfileIds.has(profile2.id)) {
+      issues.push({ level: "error", message: "Machine/tool profile ids must be present and unique." });
+    }
+    machineProfileIds.add(profile2.id);
+    if (!profile2.name.trim()) issues.push({ level: "error", message: "Machine/tool profile names cannot be empty." });
+    for (const [label, value] of [
+      ["tool diameter", profile2.toolDiameter],
+      ["maximum step-down", profile2.maxStepDown],
+      ["cutting feed", profile2.feedRate],
+      ["plunge feed", profile2.plungeRate],
+      ["rapid feed", profile2.rapidRate]
+    ]) {
+      if (!Number.isFinite(value) || value <= 0) {
+        const unsetTdbValue = usesImportedTdb && label !== "tool diameter" && Number.isFinite(value) && value === 0;
+        if (unsetTdbValue) hasUnsetTdbMachineData = true;
+        else issues.push({ level: "error", message: `${profile2.name}: ${label} must be a finite value greater than zero.` });
+      }
+    }
+    if (!Number.isFinite(profile2.spindleSpeed) || profile2.spindleSpeed < 0 || profile2.spindleSpeedConfigured && profile2.spindleSpeed <= 0) {
+      issues.push({ level: "error", message: `${profile2.name}: spindle speed must be a finite, non-negative value.` });
+    }
+    if (profile2.tools.length !== 12 || new Set(profile2.tools.map((tool) => tool.toolNumber)).size !== 12) {
+      issues.push({ level: "error", message: `${profile2.name}: configure all twelve unique tool slots (T1\u2013T12).` });
+    }
+    for (const tool of profile2.tools) {
+      if (!Number.isInteger(tool.toolNumber) || tool.toolNumber < 1 || tool.toolNumber > 12) {
+        issues.push({ level: "error", message: `${profile2.name}: tool numbers must be from T1 to T12.` });
+      }
+      if (tool.enabled && !tool.name.trim()) issues.push({ level: "error", message: `${profile2.name}: enabled T${tool.toolNumber} needs a name.` });
+      if (tool.enabled) {
+        for (const [label, value] of [
+          ["diameter", tool.diameter],
+          ["maximum step-down", tool.maxStepDown],
+          ["spindle speed", tool.spindleSpeed],
+          ["cut feed", tool.feedRate],
+          ["plunge feed", tool.plungeRate]
+        ]) {
+          if (!Number.isFinite(value) || value <= 0) {
+            const unsetTdbValue = usesImportedTdb && label !== "diameter" && Number.isFinite(value) && value === 0;
+            if (unsetTdbValue) hasUnsetTdbMachineData = true;
+            else issues.push({ level: "error", message: `${profile2.name} T${tool.toolNumber}: ${label} must be a finite value greater than zero.` });
+          }
+        }
+        if (!Number.isFinite(tool.stepOverPercent) || tool.stepOverPercent <= 0 || tool.stepOverPercent > 100) {
+          issues.push({ level: "error", message: `${profile2.name} T${tool.toolNumber}: stepover must be greater than zero and at most 100% of cutter diameter.` });
+        }
+      }
+    }
+    if (hasUnsetTdbMachineData) {
+      issues.push({
+        level: "warning",
+        message: `${profile2.name}: some tool feeds or the rapid rate are still unset; confirm them from the machine before CNC export.`
+      });
+    }
+    if (!profile2.tools.some((tool) => tool.toolNumber === profile2.activeCutToolNumber && tool.enabled && tool.kind === "router")) {
+      issues.push({ level: "error", message: `${profile2.name}: active cutting tool must be an enabled router tool.` });
+    }
+    if (profile2.activeDrillToolNumber !== 0 && !profile2.tools.some((tool) => tool.toolNumber === profile2.activeDrillToolNumber && tool.enabled && tool.kind === "drill")) {
+      issues.push({ level: "error", message: `${profile2.name}: active drill tool must be enabled and configured as a drill.` });
+    }
+  }
+  if (!(settings2.machineProfiles ?? []).some((profile2) => profile2.id === settings2.activeMachineProfileId)) {
+    issues.push({ level: "error", message: "Select a valid active machine/tool profile." });
+  }
+  for (const meta of SETTINGS_META) {
+    const value = settings2[meta.key];
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      issues.push({ level: "error", message: `${meta.label} must be a finite number.` });
+    } else if (value < 0) {
+      issues.push({ level: "error", message: `${meta.label} cannot be negative.` });
+    }
+  }
+  if (settings2.sheetFullThreshold < 0 || settings2.sheetFullThreshold > 1) {
+    issues.push({ level: "error", message: "Sheet full threshold must be between 0 and 1." });
+  }
+  if (settings2.shelfGapMin > settings2.shelfGapMax) {
+    issues.push({ level: "error", message: "Minimum shelf gap cannot exceed maximum shelf gap." });
+  }
+  if (settings2.shelfGapTarget < settings2.shelfGapMin || settings2.shelfGapTarget > settings2.shelfGapMax) {
+    issues.push({ level: "warning", message: "Shelf gap target is outside the configured minimum/maximum range." });
+  }
+  for (const lengthCm of AVAILABLE_DRAWER_DEPTHS) {
+    const key = String(lengthCm);
+    const pattern = settings2.slideHolePatterns?.[key];
+    if (!Array.isArray(pattern) || pattern.length === 0) {
+      issues.push({ level: "warning", message: `${lengthCm * 10}mm slide has no Settings hole pattern; drilling will use its geometric fallback.` });
+      continue;
+    }
+    const invalid = pattern.filter((position) => !Number.isFinite(position) || position <= 0 || position >= lengthCm * 10);
+    if (invalid.length) {
+      issues.push({ level: "error", message: `${lengthCm * 10}mm slide hole positions must be positive and less than the slide length (${invalid.join(", ")}mm are invalid).` });
+    }
+    if (new Set(pattern).size !== pattern.length) {
+      issues.push({ level: "error", message: `${lengthCm * 10}mm slide hole pattern contains duplicate positions.` });
+    }
+  }
+  const kitchenPattern = settings2.slideHolePatterns?.kitchen ?? [];
+  const invalidKitchen = kitchenPattern.filter((position) => !Number.isFinite(position) || position <= 0 || position >= 500);
+  if (invalidKitchen.length) {
+    issues.push({ level: "error", message: `Kitchen slide hole positions must be positive and less than 500mm (${invalidKitchen.join(", ")}mm are invalid).` });
+  }
+  if (new Set(kitchenPattern).size !== kitchenPattern.length) {
+    issues.push({ level: "error", message: "Kitchen slide hole pattern contains duplicate positions." });
+  }
+  return issues;
+}
 
 // src/lib/drawerHardware.ts
 function assignDrawerProfile(id, settings2) {
@@ -486,6 +1147,17 @@ var isCorner = (t) => t === "cornerBase" || t === "cornerWall";
 var isNotched = (t) => t === "L" || t === "C";
 var stackOn = (c) => Array.isArray(c.stack) && c.stack.length >= 2 && c.stack.every((h) => h > 0);
 var stackedHeights = (c) => stackOn(c) ? c.stack : [];
+function partId(p) {
+  return `${p.cabId}|${p.name}|${Math.round(p.w * 10)}x${Math.round(p.h * 10)}|${p.material}|${p.thickness}|${cutoutSignature(p)}`;
+}
+function canonicalPartId(p) {
+  const a = Math.round(Math.min(p.w, p.h) * 10);
+  const b = Math.round(Math.max(p.w, p.h) * 10);
+  return `${p.cabId}|${p.name}|${a}x${b}|${p.material}|${p.thickness}|h${p.holes.length}g${p.grooves.length}|${cutoutSignature(p)}`;
+}
+function partToggleId(p) {
+  return p.canonicalId ?? canonicalPartId(p);
+}
 function sidePanelOutline(cab2, BH, depth) {
   const D = depth ?? cab2.depth;
   if (cab2.type === "L") {
@@ -577,25 +1249,46 @@ function columnFaceWidth(_cab, lay, S) {
   return lay.w + (lay.first ? T : T / 2) + (lay.last ? T : T / 2);
 }
 function drawerProfileOf(dr, S) {
-  if (dr.profileId && dr.profileSnapshot?.id === dr.profileId) return dr.profileSnapshot;
+  if (dr.profileId) {
+    const liveProfile = S.drawerProfiles?.find((profile2) => profile2.id === dr.profileId);
+    if (liveProfile) return liveProfile;
+    if (dr.profileSnapshot?.id === dr.profileId) return dr.profileSnapshot;
+  }
   return resolveDrawerProfile(dr.profileId, S);
 }
+function drawerSettingsFor(drawer2, S, isKitchen = false) {
+  const profile2 = drawerProfileOf(drawer2, S);
+  const length = Math.round(drawer2.slideDepthCm);
+  const sharedKitchenLength = isKitchen && (length === 45 || length === 50);
+  const key = String(sharedKitchenLength ? 50 : length);
+  const params = sharedKitchenLength ? { ...profile2.parametersByLength?.["45"], ...profile2.parametersByLength?.["50"] } : profile2.parametersByLength?.[key] ?? {};
+  const pattern = drawer2.profileId ? params.holePatternX : void 0;
+  return {
+    ...S,
+    ...params,
+    drawerBoxBackDeduct: params.drawerBoxBackDeduct ?? profile2.boxBackDeductByLength?.[key] ?? profile2.boxBackDeduct ?? S.drawerBoxBackDeduct,
+    drawerBoxDepthFix: params.drawerBoxDepthFix ?? profile2.boxDepthFixByLength?.[key] ?? profile2.boxDepthFix ?? S.drawerBoxDepthFix,
+    slideHolePatterns: pattern ? { ...S.slideHolePatterns, [key]: pattern } : S.slideHolePatterns
+  };
+}
 function drawerBoxDims(faceW, drawer2, S) {
+  const drawerSettings = drawerSettingsFor(drawer2, S);
   const slideMm = drawer2.slideDepthCm * 10;
   const prof = drawerProfileOf(drawer2, S);
-  const backDeduct = (drawer2.profileId ? prof.boxBackDeduct : void 0) ?? S.drawerBoxBackDeduct;
-  const depthFix = (drawer2.profileId ? prof.boxDepthFix : void 0) ?? S.drawerBoxDepthFix;
-  const boxW = Math.max(100, faceW - S.bodyThk - backDeduct - (drawer2.hidden ? S.drawerBoxHiddenExtra : 0));
-  const boxD = Math.max(50, slideMm - depthFix);
-  const sideH = Math.max(60, drawer2.frontHeight - 50);
-  const fbH = Math.max(40, sideH - 25);
+  const backDeduct = drawer2.boxBackDeductOverride ?? drawerSettings.drawerBoxBackDeduct;
+  const depthFix = drawer2.boxDepthFixOverride ?? drawerSettings.drawerBoxDepthFix;
+  const boxW = Math.max(drawerSettings.drawerBoxMinWidth, faceW - S.bodyThk - backDeduct - (drawer2.hidden ? drawerSettings.drawerBoxHiddenExtra : 0));
+  const boxD = Math.max(drawerSettings.drawerBoxMinDepth, slideMm - depthFix);
+  const sideH = Math.max(drawerSettings.drawerSideMinHeight, drawer2.frontHeight - drawerSettings.drawerSideHeightDeduct);
+  const fbH = Math.max(drawerSettings.drawerFrontBackMinHeight, sideH - drawerSettings.drawerFrontBackHeightDeduct);
   return { slideMm, boxW, boxD, sideH, fbH, backDeduct, profile: prof };
 }
 function drawerHoleHeights(drawers, S) {
-  const yStart = S.drawerHoleYStart ?? FIRST_DRAWER_HOLE_HEIGHT;
-  const yStep = S.drawerHoleYStep ?? DRAWER_HEIGHT_INCREMENT;
   let cum = 0;
   return drawers.map((d, i) => {
+    const drawerSettings = d.slideDepthCm ? drawerSettingsFor(d, S) : S;
+    const yStart = drawerSettings.drawerHoleYStart ?? FIRST_DRAWER_HOLE_HEIGHT;
+    const yStep = drawerSettings.drawerHoleYStep ?? DRAWER_HEIGHT_INCREMENT;
     const y = i === 0 ? yStart : yStep + cum;
     cum += d.frontHeight;
     return y;
@@ -603,11 +1296,14 @@ function drawerHoleHeights(drawers, S) {
 }
 function kitchenHoleHeights(drawers, S) {
   const n = drawers.length;
-  const start = S.kitchenHoleYStart ?? KITCHEN_FIRST_HOLE_Y;
-  const last = S.kitchenHoleLastOffset ?? KITCHEN_LAST_DRAWER_OFFSET;
+  const hasManualLast = drawers.some((d) => d.isLastDrawer !== void 0);
+  const lastIndex = hasManualLast ? drawers.findIndex((d) => d.isLastDrawer === true) : n - 1;
   let cum = 0;
   return drawers.map((d, i) => {
-    const y = i === 0 ? start : i === n - 1 ? cum + last : start + cum;
+    const drawerSettings = d.slideDepthCm ? drawerSettingsFor(d, S, true) : S;
+    const start = drawerSettings.kitchenHoleYStart ?? KITCHEN_FIRST_HOLE_Y;
+    const last = drawerSettings.kitchenHoleLastOffset ?? KITCHEN_LAST_DRAWER_OFFSET;
+    const y = i === lastIndex ? cum + last : i === 0 ? start : start + cum;
     cum += d.frontHeight;
     return y;
   });
@@ -631,12 +1327,18 @@ function drawerBank(col, rowH, S) {
 function resolveSlidePatternX(dr, isKitchen, S) {
   if (dr.holePatternX && dr.holePatternX.length) return dr.holePatternX;
   const dCm = Math.round(dr.slideDepthCm);
+  const key = String(dCm);
   if (dr.profileId) {
-    const pat = drawerProfileOf(dr, S).holePatterns[String(dCm)];
+    const profile2 = drawerProfileOf(dr, S);
+    let profileKey = key;
+    if (isKitchen && (dCm === 45 || dCm === 50)) {
+      profileKey = profile2.parametersByLength?.["50"]?.holePatternX || profile2.holePatterns["50"] ? "50" : "45";
+    }
+    const pat = profile2.parametersByLength?.[profileKey]?.holePatternX ?? profile2.holePatterns[profileKey];
     if (pat && pat.length) return pat;
   }
   const pats = normalizeSlidePatterns(S.slideHolePatterns);
-  if (isKitchen && dCm === KITCHEN_SLIDE_CM) return pats["kitchen"] ?? KITCHEN_SLIDE_PATTERN;
+  if (isKitchen && (dCm === 45 || dCm === KITCHEN_SLIDE_CM)) return pats["kitchen"] ?? KITCHEN_SLIDE_PATTERN;
   return pats[String(dCm)] ?? getDrawerHolePattern(dCm);
 }
 function doorDims(faceW, rowH, door, S) {
@@ -675,6 +1377,7 @@ function generateCabinetParts(cab2, S) {
   const parts = [];
   const cabinetPly = plyMaterialOf(S, cab2);
   const mk = (p) => {
+    const partPly = p.material === "plywood" ? plyMaterialById(S, p.matId ?? cabinetPly.id) : null;
     const part = {
       cabId: cab2.id,
       // cut list shows the cabinet size appended to the name (e.g. Base-01_600x720)
@@ -685,7 +1388,6 @@ function generateCabinetParts(cab2, S) {
       grooves: [],
       shape: "rect",
       outline: [],
-      grain: p.material === "plywood",
       note: "",
       ...p,
       // every plywood part carries the cabinet's plywood material id (same
@@ -693,6 +1395,7 @@ function generateCabinetParts(cab2, S) {
       // nesting and DXF can group them per material. An explicit p.matId wins
       // (the toe kick uses it to always come from the DEFAULT plywood).
       matId: p.matId !== void 0 ? p.matId : p.material === "plywood" ? cabinetPly.id : void 0,
+      grain: p.material === "plywood" ? partPly?.solid !== true && (p.grain ?? true) : p.grain ?? false,
       w: Math.max(5, Math.round(p.w * 10) / 10),
       h: Math.max(5, Math.round(p.h * 10) / 10)
     };
@@ -727,6 +1430,23 @@ function generateCabinetParts(cab2, S) {
       note: `cover ${label.toLowerCase()} \xB7 ${matName}${spanNote} \xB7 ${mat === "plywood" || finish === "oak" ? "banding: LWLW" : "white MDF \xB7 no banding"}`
     });
   });
+  for (const part of parts) {
+    const cutouts = (cab2.cutouts ?? []).filter(
+      (cutout) => cutout.partName === part.name && Math.abs(cutout.partW - part.w) < 0.05 && Math.abs(cutout.partH - part.h) < 0.05
+    );
+    if (cutouts.length) {
+      part.cutouts = cutouts.map(({ id, shape, x, y, width, height, diameter, label }) => ({
+        id,
+        shape,
+        x,
+        y,
+        width,
+        height,
+        diameter,
+        label
+      }));
+    }
+  }
   if (cab2.qty > 1) parts.forEach((p) => p.qty *= cab2.qty);
   return parts;
 }
@@ -1049,12 +1769,16 @@ function buildColumn(cab2, S, mk, lay, faceW, rowH, y0, tag, sides) {
     return;
   }
   const drillLeft = (x, y, dia, kind) => {
-    if (sides.first) sides.L.holes.push({ x, y, dia, depth: 12, kind });
-    else if (sides.dividerL) sides.dividerL.holes.push({ x, y: clamp(y - rowY, 8, sides.dividerL.h - 8), dia, depth: 12, kind });
+    const part = sides.first ? sides.L : sides.dividerL;
+    if (!part) return;
+    part.holes.push({ x, y: sides.first ? y : clamp(y - rowY, 8, part.h - 8), dia, depth: 12, kind });
+    if (kind === "slide") part.drawerSlideFrontEdge = "right";
   };
   const drillRight = (x, y, dia, kind) => {
-    if (sides.last) sides.R.holes.push({ x: D - x, y, dia, depth: 12, kind });
-    else if (sides.dividerR) sides.dividerR.holes.push({ x: D - x, y: clamp(y - rowY, 8, sides.dividerR.h - 8), dia, depth: 12, kind });
+    const part = sides.last ? sides.R : sides.dividerR;
+    if (!part) return;
+    part.holes.push({ x: D - x, y: sides.last ? y : clamp(y - rowY, 8, part.h - 8), dia, depth: 12, kind });
+    if (kind === "slide") part.drawerSlideFrontEdge = "left";
   };
   const bank = hasDr ? drawerBank(col, rowH, S) : { y: 0, h: 0 };
   const aboveBank = col.drawerAlign !== "top";
@@ -1131,15 +1855,16 @@ function buildColumn(cab2, S, mk, lay, faceW, rowH, y0, tag, sides) {
   if (hasDr) {
     col.drawers.forEach((dr0, i) => {
       const dr = cab2.isKitchen ? { ...dr0, hidden: false } : dr0;
-      const pattern = resolveSlidePatternX(dr, cab2.isKitchen, S);
+      const drawerSettings = drawerSettingsFor(dr, S, cab2.isKitchen);
+      const pattern = resolveSlidePatternX(dr, cab2.isKitchen, drawerSettings);
       const y = clamp(y0 + bank.y + effectiveDrawerHoleY(dr, col.drawers, cab2.isKitchen, i, S), 12, sides.L.h - 12);
       pattern.forEach((p) => {
         const xL = D - p;
-        drillLeft(xL, y, S.slideHoleDiameter, "slide");
-        drillRight(xL, y, S.slideHoleDiameter, "slide");
+        drillLeft(xL, y, drawerSettings.slideHoleDiameter, "slide");
+        drillRight(xL, y, drawerSettings.slideHoleDiameter, "slide");
       });
-      if (cab2.isKitchen) genKitchenDrawer(S, mk, dr, faceW, tag, i);
-      else genStandardDrawer(S, mk, dr, faceW, tag, i, cab2.width, lay.w, cab2);
+      if (cab2.isKitchen) genKitchenDrawer(drawerSettings, mk, dr, faceW, tag, i);
+      else genStandardDrawer(drawerSettings, mk, dr, faceW, tag, i, cab2.width, lay.w, cab2);
     });
   }
   const subs = col.sub ?? [];
@@ -1151,15 +1876,16 @@ function buildColumn(cab2, S, mk, lay, faceW, rowH, y0, tag, sides) {
         const subBank = drawerBank(sub, subH, S);
         sub.drawers.forEach((dr, di) => {
           const d2 = cab2.isKitchen ? { ...dr, hidden: false } : dr;
-          const pattern = resolveSlidePatternX(d2, cab2.isKitchen, S);
+          const drawerSettings = drawerSettingsFor(d2, S, cab2.isKitchen);
+          const pattern = resolveSlidePatternX(d2, cab2.isKitchen, drawerSettings);
           const ySub = clamp(y0 + si * subH + subBank.y + effectiveDrawerHoleY(d2, sub.drawers, cab2.isKitchen, di, S), 12, sides.L.h - 12);
           pattern.forEach((p) => {
             const xL = D - p;
-            drillLeft(xL, ySub, S.slideHoleDiameter, "slide");
-            drillRight(xL, ySub, S.slideHoleDiameter, "slide");
+            drillLeft(xL, ySub, drawerSettings.slideHoleDiameter, "slide");
+            drillRight(xL, ySub, drawerSettings.slideHoleDiameter, "slide");
           });
-          if (cab2.isKitchen) genKitchenDrawer(S, mk, d2, lay.w, stag, di);
-          else genStandardDrawer(S, mk, d2, lay.w, stag, di, void 0, void 0, cab2);
+          if (cab2.isKitchen) genKitchenDrawer(drawerSettings, mk, d2, lay.w, stag, di);
+          else genStandardDrawer(drawerSettings, mk, d2, lay.w, stag, di, void 0, void 0, cab2);
         });
       } else if (sub.fixed) {
         mk({
@@ -1291,8 +2017,9 @@ function railShelfYs(col, S, rowH) {
 }
 var clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 function genStandardDrawer(S, mk, dr, faceW, tag, i, cabOuterW, sectionW, cab2) {
-  const { boxD, sideH, fbH, slideMm, backDeduct } = drawerBoxDims(faceW, dr, S);
-  const dt = S.drawerThk;
+  const drawerSettings = drawerSettingsFor(dr, S);
+  const { boxD, sideH, fbH, slideMm, backDeduct } = drawerBoxDims(faceW, dr, drawerSettings);
+  const dt = drawerSettings.drawerThk;
   const label = dr.hidden ? "Hidden drawer" : "Drawer";
   const secW = sectionW ?? faceW;
   const outerW = cabOuterW ?? faceW;
@@ -1300,13 +2027,13 @@ function genStandardDrawer(S, mk, dr, faceW, tag, i, cabOuterW, sectionW, cab2) 
     if (dr.hidden) {
       mk({
         name: `${label} front${tag} #${i + 1}`,
-        w: Math.max(60, secW - S.hiddenFrontDeduct),
+        w: Math.max(60, secW - drawerSettings.hiddenFrontDeduct),
         h: dr.frontHeight - S.doorGap,
         material: "mdf",
         thickness: S.mdfThk,
         band: mdfBand(S),
         grain: false,
-        note: `inlaid ${S.hiddenFrontInset}mm inside \xB7 section width \u2212 ${S.hiddenFrontDeduct} \xB7 ${mdfBanded(S) ? "MDF oak \xB7 banding: LWLW" : "MDF white \xB7 no banding"}`
+        note: `inlaid ${drawerSettings.hiddenFrontInset}mm inside \xB7 section width \u2212 ${drawerSettings.hiddenFrontDeduct} \xB7 ${mdfBanded(S) ? "MDF oak \xB7 banding: LWLW" : "MDF white \xB7 no banding"}`
       });
     } else {
       mk({
@@ -1321,53 +2048,56 @@ function genStandardDrawer(S, mk, dr, faceW, tag, i, cabOuterW, sectionW, cab2) 
       });
     }
   }
-  const grooveLen = Math.max(20, boxD - S.grooveShorter);
+  const grooveLen = Math.max(drawerSettings.drawerGrooveMinLength, boxD - drawerSettings.grooveShorter);
   const gInset = (boxD - grooveLen) / 2;
   const side = mk({
     name: `${label} side${tag} #${i + 1}`,
     w: boxD,
     h: sideH,
+    drawerSlideLengthMm: slideMm,
+    drawerSlideAxis: "x",
     qty: 2,
     material: "plywood",
     thickness: dt,
     band: { top: true },
-    note: `groove ${S.grooveWidth}mm \xD7 ${Math.round(grooveLen)}mm (slider ${Math.round(boxD)}mm \u2212 ${S.grooveShorter}) @ ${S.grooveFromBottom}mm from bottom`
+    note: `groove ${drawerSettings.grooveWidth}mm \xD7 ${Math.round(grooveLen)}mm (slider ${Math.round(boxD)}mm \u2212 ${drawerSettings.grooveShorter}) @ ${drawerSettings.grooveFromBottom}mm from bottom`
   });
-  const gy = S.grooveFromBottom;
-  side.grooves.push({ x1: gInset, y1: gy, x2: gInset + grooveLen, y2: gy + S.grooveWidth, width: S.grooveWidth });
-  const fbW = Math.max(60, outerW - S.drawerBoxFrontDeduct - backDeduct - (dr.hidden ? S.drawerBoxHiddenExtra : 0));
+  const gy = drawerSettings.grooveFromBottom;
+  side.grooves.push({ x1: gInset, y1: gy, x2: gInset + grooveLen, y2: gy + drawerSettings.grooveWidth, width: drawerSettings.grooveWidth });
+  const fbW = Math.max(drawerSettings.drawerBoxMinWidth, outerW - drawerSettings.drawerBoxFrontDeduct - backDeduct - (dr.hidden ? drawerSettings.drawerBoxHiddenExtra : 0));
   const back = mk({
     name: `${label} box back${tag} #${i + 1}`,
     w: fbW,
     h: fbH,
     material: "plywood",
     thickness: dt,
-    note: `outer width \u2212 ${S.drawerBoxFrontDeduct} \u2212 ${backDeduct}${dr.hidden ? ` \u2212 ${S.drawerBoxHiddenExtra} (hidden)` : ""}`
+    note: `outer width \u2212 ${drawerSettings.drawerBoxFrontDeduct} \u2212 ${backDeduct}${dr.hidden ? ` \u2212 ${drawerSettings.drawerBoxHiddenExtra} (hidden)` : ""}`
   });
-  back.holes.push({ x: 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
-  back.holes.push({ x: fbW - 7, y: 7, dia: 6, depth: dt, kind: "shelf" });
+  back.holes.push({ x: drawerSettings.drawerCornerHoleOffset, y: drawerSettings.drawerCornerHoleOffset, dia: drawerSettings.drawerCornerHoleDiameter, depth: dt, kind: "shelf" });
+  back.holes.push({ x: fbW - drawerSettings.drawerCornerHoleOffset, y: drawerSettings.drawerCornerHoleOffset, dia: drawerSettings.drawerCornerHoleDiameter, depth: dt, kind: "shelf" });
   mk({
     name: `${label} box front${tag} #${i + 1}`,
     w: fbW,
     h: fbH,
     material: "plywood",
     thickness: dt,
-    note: `outer width \u2212 33 \u2212 49${dr.hidden ? " \u2212 50 (hidden)" : ""}`
+    note: `outer width \u2212 ${drawerSettings.drawerBoxFrontDeduct} \u2212 ${backDeduct}${dr.hidden ? ` \u2212 ${drawerSettings.drawerBoxHiddenExtra} (hidden)` : ""}`
   });
   const cabinetPly = cab2 ? plyMaterialOf(S, cab2) : plyMaterialById(S, null);
-  const botW = fbW + 18;
+  const botW = fbW + drawerSettings.drawerBottomWidthExtra;
   mk({
     name: `${label} bottom${tag} #${i + 1}`,
     w: botW,
     h: boxD,
     material: "back",
-    thickness: S.backThk,
+    thickness: drawerSettings.drawerBottomThk,
     matId: cabinetPly.id,
     grain: cabinetPly.solid !== true,
     note: `veneer drawer bottom \xB7 follows ${cabinetPly.name}${cabinetPly.solid !== true ? " \xB7 grain locked" : ""}`
   });
 }
 function genKitchenDrawer(S, mk, dr, faceW, tag, i) {
+  const drawerSettings = drawerSettingsFor(dr, S, true);
   const label = dr.hidden ? "Hidden kitchen drawer" : "Kitchen drawer";
   const slideCm = Math.round(dr.slideDepthCm ?? KITCHEN_SLIDE_CM);
   if (dr.frontMdf)
@@ -1379,23 +2109,23 @@ function genKitchenDrawer(S, mk, dr, faceW, tag, i) {
       thickness: S.mdfThk,
       band: mdfBand(S),
       grain: false,
-      note: `${dr.hidden ? `inlaid ${S.hiddenFrontInset}mm inside` : "overlay front"} \xB7 kitchen \xB7 ${mdfBanded(S) ? "MDF oak \xB7 banding: LWLW" : "MDF white \xB7 no banding"}`
+      note: `${dr.hidden ? `inlaid ${drawerSettings.hiddenFrontInset}mm inside` : "overlay front"} \xB7 kitchen \xB7 ${mdfBanded(S) ? "MDF oak \xB7 banding: LWLW" : "MDF white \xB7 no banding"}`
     });
   mk({
     name: `${label} bottom${tag} #${i + 1}`,
-    w: Math.max(120, faceW - 108 - (dr.hidden ? 50 : 0)),
-    h: Math.max(60, slideCm * 10 - 5),
+    w: Math.max(drawerSettings.kitchenDrawerMinWidth, faceW - drawerSettings.kitchenDrawerBottomWidthDeduct - (dr.hidden ? drawerSettings.kitchenDrawerHiddenExtra : 0)),
+    h: Math.max(drawerSettings.kitchenDrawerMinDepth, slideCm * 10 - drawerSettings.kitchenDrawerBottomDepthDeduct),
     material: "plywood",
-    thickness: S.bodyThk,
+    thickness: drawerSettings.kitchenDrawerBoxThk,
     grain: false,
     note: `${slideCm * 10}mm slide (by chosen depth)`
   });
   mk({
     name: `${label} back${tag} #${i + 1}`,
-    w: Math.max(120, faceW - 120 - (dr.hidden ? 50 : 0)),
-    h: dr.frontHeight <= 200 ? 68 : 183,
+    w: Math.max(drawerSettings.kitchenDrawerMinWidth, faceW - drawerSettings.kitchenDrawerBackWidthDeduct - (dr.hidden ? drawerSettings.kitchenDrawerHiddenExtra : 0)),
+    h: dr.frontHeight <= drawerSettings.kitchenDrawerBackHeightThreshold ? drawerSettings.kitchenDrawerBackHeightShort : drawerSettings.kitchenDrawerBackHeightTall,
     material: "plywood",
-    thickness: S.bodyThk
+    thickness: drawerSettings.kitchenDrawerBoxThk
   });
 }
 function genCabinetFullDoor(S, mk, cab2) {
@@ -1522,13 +2252,286 @@ function buildCorner(cab2, S, mk, T) {
     if (columnHasDrawers(col)) col.drawers.forEach((dr, i) => genStandardDrawer(S, mk, dr, Ld, ` R${ri + 1}`, i, void 0, void 0, cab2));
   });
 }
+var r2 = (n) => Math.round(n * 100) / 100;
+var cutoutSignature = (p) => (p.cutouts ?? []).map((c) => `${c.shape},${r2(c.x)},${r2(c.y)},${r2(c.width ?? 0)},${r2(c.height ?? 0)},${r2(c.diameter ?? 0)},${c.label ?? ""}`).join(";");
+function rotate90(p, noteSuffix) {
+  const w = p.w;
+  const rot = ([x, y]) => [y, w - x];
+  const rotateCutout = (cutout) => {
+    if (cutout.shape === "circle") {
+      const [x, y] = rot([cutout.x, cutout.y]);
+      return { ...cutout, x, y };
+    }
+    const width = cutout.width ?? 0;
+    const height = cutout.height ?? 0;
+    const corners = [
+      rot([cutout.x, cutout.y]),
+      rot([cutout.x + width, cutout.y]),
+      rot([cutout.x + width, cutout.y + height]),
+      rot([cutout.x, cutout.y + height])
+    ];
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => y);
+    return {
+      ...cutout,
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys)
+    };
+  };
+  return {
+    ...p,
+    w: p.h,
+    h: p.w,
+    drawerSlideAxis: p.drawerSlideAxis ? p.drawerSlideAxis === "x" ? "y" : "x" : void 0,
+    drawerSlideFrontEdge: p.drawerSlideFrontEdge ? { top: "right", right: "bottom", bottom: "left", left: "top" }[p.drawerSlideFrontEdge] : void 0,
+    band: { top: p.band.left, right: p.band.top, bottom: p.band.right, left: p.band.bottom },
+    holes: p.holes.map((h) => {
+      const [x, y] = rot([h.x, h.y]);
+      return { ...h, x, y };
+    }),
+    grooves: p.grooves.map((g) => {
+      const [x1, y1] = rot([g.x1, g.y1]);
+      const [x2, y2] = rot([g.x2, g.y2]);
+      return { ...g, x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) };
+    }),
+    cutouts: p.cutouts?.map(rotateCutout),
+    outline: p.outline.length > 2 ? p.outline.map(rot) : p.outline,
+    note: p.note ? `${p.note} \xB7 ${noteSuffix}` : noteSuffix
+  };
+}
+function rotatePartOnce(p) {
+  if (p.noRotate) return p;
+  return rotate90(p, "rotated 90\xB0");
+}
+function rotatePartManual(p) {
+  return rotate90(p, "manual 90\xB0");
+}
+function applyGrain(parts, S, ov = {}) {
+  return parts.map((p) => {
+    const id = partId(p);
+    const cid = canonicalPartId(p);
+    const locked = id in ov ? ov[id] : cid in ov ? ov[cid] : S.grainLock ? true : p.grain;
+    return { ...p, grain: locked };
+  });
+}
+function applyManualRotation(parts, rot = {}) {
+  if (!rot || Object.keys(rot).length === 0) return parts;
+  return parts.map((p) => rot[canonicalPartId(p)] ? rotatePartManual(p) : p);
+}
+function generatePanelParts(panels, S) {
+  const out = [];
+  const usedNumbers = /* @__PURE__ */ new Set();
+  for (const pn of panels ?? []) {
+    if (!pn || !(pn.w > 0) || !(pn.h > 0)) continue;
+    const mat = pn.material ?? "plywood";
+    const autoThk = mat === "mdf" ? S.mdfThk : mat === "back" ? S.backThk : S.bodyThk;
+    const thk = pn.thk > 0 ? Math.round(pn.thk * 10) / 10 : autoThk;
+    const finish = mat === "mdf" ? pn.finish ?? S.mdfFinish : "white";
+    const grain = pn.grain ?? (mat === "plywood" ? plyMaterialById(S, pn.matId ?? null).solid !== true : finish === "oak");
+    const baseName = (pn.name || "Panel").trim() || "Panel";
+    let numLabel = "";
+    const n = Math.round(pn.number ?? 0);
+    if (Number.isFinite(n) && n > 0) {
+      let label = `P${n}`;
+      for (let i = 0; usedNumbers.has(label); i++) label = `P${n}-${String.fromCharCode(65 + i)}`;
+      usedNumbers.add(label);
+      numLabel = label;
+    }
+    const pack = Math.max(1, Math.round(pn.pack ?? 1));
+    const note = mat === "mdf" ? `raw panel \xB7 MDF ${thk}mm \xB7 ${finish === "oak" ? "oak \xB7 banding: LWLW" : "white \xB7 no banding"}` : mat === "back" ? `raw panel \xB7 veneer ${thk}mm` : `raw panel \xB7 plywood ${thk}mm \xB7 banding: LWLW`;
+    out.push({
+      cabId: `panel:${pn.id}`,
+      cabName: "Panel",
+      name: numLabel ? `${numLabel} \xB7 ${baseName}` : baseName,
+      w: Math.max(5, Math.round(pn.w * 10) / 10),
+      h: Math.max(5, Math.round(pn.h * 10) / 10),
+      qty: pack,
+      material: mat,
+      thickness: thk,
+      // Resolve an unspecified panel material to the same concrete project
+      // default id used by cabinet parts, so they share a nesting group.
+      matId: mat === "plywood" ? pn.matId ?? defaultPlyId(S) : void 0,
+      band: mat === "plywood" ? { top: true, bottom: true, left: true, right: true } : mat === "mdf" ? mdfBand(S, finish) : {},
+      holes: [],
+      grooves: [],
+      shape: "rect",
+      outline: [],
+      grain,
+      note: pack > 1 ? `${note} \xB7 pack \xD7${pack}` : note
+    });
+  }
+  return out;
+}
+function allParts(cabs, S, ov = {}, panels = [], rot = {}, skip = {}, size = {}) {
+  const panelParts = generatePanelParts(panels, S).map(rotatePartOnce);
+  const rotated = cabs.flatMap((c) => generateCabinetParts(c, S)).map(rotatePartOnce);
+  const out = applyGrain(applyManualRotation([...panelParts, ...rotated], rot), S, ov);
+  if (Object.keys(skip).length === 0 && Object.keys(size).length === 0) return out;
+  return out.map((p) => {
+    let q = { ...p, canonicalId: canonicalPartId(p) };
+    const cid = partToggleId(q);
+    if (skip[cid]) q = { ...q, skipNest: true };
+    const so = size[cid];
+    if (so && Number.isFinite(so.w) && so.w > 0 && Number.isFinite(so.h) && so.h > 0) {
+      q = { ...q, w: so.w, h: so.h, sizeOverride: { w: so.w, h: so.h } };
+    }
+    return q;
+  });
+}
+function drillOps(cabs, S, ov = {}, panels = [], rot = {}) {
+  const ops = [];
+  allParts(cabs, S, ov, panels, rot).forEach((p) => {
+    for (let i = 0; i < p.qty; i++) {
+      p.holes.forEach(
+        (h) => ops.push({ cabName: p.cabName, part: p.name, material: p.material, instance: i + 1, x: h.x, y: h.y, dia: h.dia, depth: h.depth, type: h.kind })
+      );
+      p.grooves.forEach(
+        (g) => ops.push({ cabName: p.cabName, part: p.name, material: p.material, instance: i + 1, x: -1, y: g.y1, dia: g.width, depth: 8, type: g.kind === "slot" ? "slot" : "groove" })
+      );
+    }
+  });
+  return ops;
+}
 
 // tests/drawerHardware.regression.test.ts
 var settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+import_strict.default.equal(validateSettings(settings).filter((issue) => issue.level === "error").length, 0, "default settings pass validation");
+import_strict.default.deepEqual(
+  Object.fromEntries([25, 30, 35, 40, 45, 50].map((cm) => [String(cm), DEFAULT_SLIDE_HOLE_PATTERNS[String(cm)]])),
+  {
+    "25": [39, 71, 167, 231],
+    "30": [39, 71, 167, 231],
+    "35": [39, 71, 167, 231],
+    "40": [39, 71, 167, 263],
+    "45": [39, 71, 167, 263],
+    "50": [39, 71, 263, 341]
+  },
+  "default slide-hole patterns match the drawer reference"
+);
+var invalidSettings = { ...settings, shelfGapMin: 400, slideHolePatterns: { ...settings.slideHolePatterns, "30": [39, 39, 400] } };
+import_strict.default.ok(validateSettings(invalidSettings).some((issue) => issue.message.includes("Minimum shelf gap")), "invalid shelf range is detected");
+import_strict.default.ok(validateSettings(invalidSettings).some((issue) => issue.message.includes("duplicate positions")), "duplicate slide holes are detected");
+import_strict.default.ok(validateSettings(invalidSettings).some((issue) => issue.message.includes("less than the slide length")), "out-of-length slide holes are detected");
+var legacySettings = migrateSettings({ backThk: 8, bodyThk: 19 });
+import_strict.default.equal(legacySettings.drawerBottomThk, 8, "legacy drawer bottoms continue following back thickness");
+import_strict.default.equal(legacySettings.kitchenDrawerBoxThk, 19, "legacy kitchen drawer boxes continue following body thickness");
+var previousPatterns = {
+  "25": [39, 71, 125, 217],
+  "30": [39, 71, 150, 267],
+  "35": [39, 71, 175, 317],
+  "40": [39, 71, 200, 367],
+  "45": [39, 71, 225, 417],
+  "50": [39, 71, 250, 467]
+};
+var migratedPreviousDefaults = migrateSettings({
+  ...DEFAULT_SETTINGS,
+  slideHolePatterns: previousPatterns,
+  drawerProfiles: [{
+    ...settings.drawerProfiles[0],
+    holePatterns: previousPatterns,
+    parametersByLength: Object.fromEntries(Object.entries(previousPatterns).map(([key, holePatternX]) => [key, { holePatternX }]))
+  }]
+});
+import_strict.default.deepEqual(migratedPreviousDefaults.slideHolePatterns["25"], [39, 71, 167, 231], "previous built-in settings migrate to the new drawer defaults");
+import_strict.default.deepEqual(migratedPreviousDefaults.drawerProfiles[0].parametersByLength?.["50"]?.holePatternX, [39, 71, 263, 341], "previous built-in profile drills migrate to the new drawer defaults");
+var distinctSavedPatterns = {
+  ...DEFAULT_SETTINGS.slideHolePatterns,
+  "30": [30, 60, 120, 270],
+  "50": [50, 90, 300, 440]
+};
+var migratedDistinctPatterns = migrateSettings({
+  ...DEFAULT_SETTINGS,
+  slideHolePatterns: distinctSavedPatterns,
+  slideHolePattern: [39, 71, 150, 267]
+});
+import_strict.default.deepEqual(migratedDistinctPatterns.slideHolePatterns["30"], distinctSavedPatterns["30"], "stale legacy hole pattern cannot overwrite saved 30cm values");
+import_strict.default.deepEqual(migratedDistinctPatterns.slideHolePatterns["50"], distinctSavedPatterns["50"], "stale legacy hole pattern cannot overwrite saved 50cm values");
+import_strict.default.deepEqual(resolveSlidePatternX({ slideDepthCm: 50, profileId: DOMICILE_PROFILE_ID }, false, migratedDistinctPatterns), distinctSavedPatterns["50"], "migration reconnects untouched DOMICILE patterns to saved Settings values");
+var repeatedPattern = [41, 79, 159, 223];
+var repeatedPatterns = Object.fromEntries([25, 30, 35, 40, 45, 50].map((cm) => [String(cm), repeatedPattern]));
+var preservedRepeatedSettings = migrateSettings({
+  ...DEFAULT_SETTINGS,
+  slideHolePatterns: repeatedPatterns
+});
+import_strict.default.deepEqual(preservedRepeatedSettings.slideHolePatterns["25"], repeatedPattern, "custom settings shared across lengths survive migration");
+import_strict.default.deepEqual(preservedRepeatedSettings.slideHolePatterns["50"], repeatedPattern, "migration preserves repeated custom patterns at every length");
+var legacySinglePattern = migrateSettings({ slideHolePattern: repeatedPattern });
+import_strict.default.deepEqual(legacySinglePattern.slideHolePatterns["35"], repeatedPattern, "legacy single-pattern projects retain their saved drill positions");
+var legacySharedPattern = [39, 71, 167, 231];
+var legacySharedPatterns = Object.fromEntries([25, 30, 35, 40, 45, 50].map((cm) => [String(cm), legacySharedPattern]));
+var repeatedProfile = {
+  ...settings.drawerProfiles[0],
+  holePatterns: legacySharedPatterns,
+  parametersByLength: Object.fromEntries([25, 30, 35, 40, 45, 50].map((cm) => [String(cm), { holePatternX: legacySharedPattern }]))
+};
+var migratedLegacySharedPattern = migrateSettings({
+  ...DEFAULT_SETTINGS,
+  slideHolePatterns: legacySharedPatterns,
+  drawerProfiles: [repeatedProfile]
+});
+import_strict.default.deepEqual(migratedLegacySharedPattern.slideHolePatterns["40"], DEFAULT_SLIDE_HOLE_PATTERNS["40"], "old shared built-in pattern migrates to the 400mm drilling pattern");
+import_strict.default.deepEqual(migratedLegacySharedPattern.drawerProfiles[0].parametersByLength?.["50"]?.holePatternX, DEFAULT_SLIDE_HOLE_PATTERNS["50"], "profile editor migrates the old shared pattern for 500mm slides");
+import_strict.default.deepEqual(resolveSlidePatternX({ slideDepthCm: 45, profileId: DOMICILE_PROFILE_ID }, false, migratedLegacySharedPattern), DEFAULT_SLIDE_HOLE_PATTERNS["45"], "built-in profile resolves its length-specific drilling pattern after migration");
+for (const cm of [25, 30, 35, 40, 45, 50]) {
+  const migrationCabinet = makeCabinet("base", 600, 720, 560, `Migrated ${cm}cm slide`);
+  migrationCabinet.rows[0].columns[0].drawers = [{
+    id: `migrated-${cm}`,
+    frontHeight: 200,
+    hidden: false,
+    slideDepthCm: cm,
+    profileId: DOMICILE_PROFILE_ID
+  }];
+  migrationCabinet.rows[0].columns[0].door = null;
+  const expectedPattern = DEFAULT_SLIDE_HOLE_PATTERNS[String(cm)];
+  import_strict.default.deepEqual(
+    resolveSlidePatternX(migrationCabinet.rows[0].columns[0].drawers[0], false, migratedLegacySharedPattern),
+    expectedPattern,
+    `${cm * 10}mm slide resolves the migrated profile's drilling positions`
+  );
+  import_strict.default.equal(
+    drillOps([migrationCabinet], migratedLegacySharedPattern).filter((op) => op.type === "slide").length,
+    expectedPattern.length * 2,
+    `${cm * 10}mm slide generates holes on both cabinet sides`
+  );
+}
+var repairedRepeatedProfile = migrateSettings({
+  ...DEFAULT_SETTINGS,
+  slideHolePatterns: distinctSavedPatterns,
+  drawerProfiles: [{
+    ...settings.drawerProfiles[0],
+    holePatterns: repeatedPatterns,
+    parametersByLength: Object.fromEntries([25, 30, 35, 40, 45, 50].map((cm) => [String(cm), { holePatternX: repeatedPattern }]))
+  }]
+});
+import_strict.default.deepEqual(repairedRepeatedProfile.drawerProfiles[0].parametersByLength?.["30"]?.holePatternX, distinctSavedPatterns["30"], "repeated DOMICILE profile values are replaced with the saved per-length values");
+import_strict.default.deepEqual(resolveSlidePatternX({ slideDepthCm: 50, profileId: DOMICILE_PROFILE_ID }, false, repairedRepeatedProfile), distinctSavedPatterns["50"], "repaired profile uses each slide length's own pattern");
+var synchronizedPattern = updateSlideHolePattern(settings, "50", [50, 90, 300, 440]);
+import_strict.default.deepEqual(synchronizedPattern.slideHolePatterns["50"], [50, 90, 300, 440], "Settings retains the edited per-length pattern");
+import_strict.default.deepEqual(resolveSlidePatternX({ slideDepthCm: 50, profileId: DOMICILE_PROFILE_ID }, false, synchronizedPattern), [50, 90, 300, 440], "assigned DOMICILE drawer uses the Settings table pattern");
+import_strict.default.deepEqual(synchronizedPattern.slideHolePatterns["30"], settings.slideHolePatterns["30"], "editing one slide length leaves the others unchanged");
+var globalDeductions = { ...DEFAULT_SETTINGS, drawerBoxBackDeduct: 51, drawerBoxDepthFix: 10 };
+var globalSettingsDrawer = { id: "settings-drawer", frontHeight: 200, hidden: false, slideDepthCm: 50, profileId: DOMICILE_PROFILE_ID };
+import_strict.default.equal(drawerSettingsFor(globalSettingsDrawer, globalDeductions).drawerBoxBackDeduct, 51, "assigned baseline profile inherits changed global back deduction");
+import_strict.default.equal(drawerSettingsFor(globalSettingsDrawer, globalDeductions).drawerBoxDepthFix, 10, "assigned baseline profile inherits changed global depth offset");
+var shelfSettings = { ...settings, shelfGapMin: 100, shelfGapMax: 200, shelfGapTarget: 150 };
+var defaultWall = makeCabinet("wall", 600, 720, 350, "Wall default");
+var customWall = makeCabinet("wall", 600, 720, 350, "Wall custom", shelfSettings);
+import_strict.default.notEqual(defaultWall.rows[0].columns[0].shelves, customWall.rows[0].columns[0].shelves, "active settings change default cabinet row layout");
 var profile = settings.drawerProfiles[0];
 profile.boxBackDeduct = 60;
 profile.boxDepthFix = 9;
+profile.boxBackDeductByLength = { "40": 62, "50": 65 };
+profile.boxDepthFixByLength = { "40": 7, "50": 10 };
 profile.holePatterns["35"] = [40, 100, 300];
+profile.parametersByLength = {
+  "40": { drawerThk: 18, drawerBottomThk: 4, grooveWidth: 6.2, grooveFromBottom: 16, drawerHoleYStart: 74, slideHoleDiameter: 5.2, drawerBoxFrontDeduct: 36 },
+  "50": { drawerThk: 15, grooveWidth: 5.5, drawerHoleYStart: 82, slideHoleDiameter: 5.5, holePatternX: [50, 160, 260, 440] }
+};
+var invalidProfile = { ...profile, parametersByLength: { ...profile.parametersByLength, "40": { holePatternX: [50, 50, 405] } } };
+import_strict.default.ok(validateDrawerProfile(invalidProfile).some((issue) => issue.message.includes("duplicate positions")), "duplicate profile holes are detected");
+import_strict.default.ok(validateDrawerProfile(invalidProfile).some((issue) => issue.message.includes("below 400mm")), "profile holes outside the selected slide are detected");
 var drawer = {
   id: "test",
   frontHeight: 220,
@@ -1549,19 +2552,133 @@ import_strict.default.equal(
   600 - settings.drawerBoxFrontDeduct - 60,
   "generated back uses hardware width deduction"
 );
+import_strict.default.equal(slideDepthForCabinet(501, true), 50, "kitchen carcass deeper than 500mm uses a 500mm slide");
+import_strict.default.equal(slideDepthForCabinet(500, true), 45, "500mm kitchen carcass uses a 450mm slide");
+import_strict.default.equal(slideDepthForCabinet(460, true), 45, "460mm kitchen carcass uses a 450mm slide");
+var overallDepth500Kitchen = makeCabinet("base", 600, 720, 500, "500mm Kitchen");
+overallDepth500Kitchen.isKitchen = true;
+import_strict.default.equal(
+  slideDepthForCabinet(carcassDepth(overallDepth500Kitchen, settings), true),
+  45,
+  "500mm overall-depth kitchen case automatically selects a 450mm slide"
+);
 import_strict.default.equal(drawerBoxDims(600, drawer, settings).boxD, 341);
 import_strict.default.deepEqual(resolveSlidePatternX(drawer, false, settings), [40, 100, 300]);
-profile.holePatterns["35"][0] = 99;
+var drawer40 = { ...drawer, slideDepthCm: 40, ...assignDrawerProfile(profile.id, settings) };
+var drawer50 = { ...drawer, slideDepthCm: 50, ...assignDrawerProfile(profile.id, settings) };
+var kitchenDrawer45 = { ...drawer, slideDepthCm: 45 };
+var kitchenDrawer50 = { ...drawer, slideDepthCm: 50 };
+import_strict.default.deepEqual(
+  resolveSlidePatternX(kitchenDrawer45, true, settings),
+  resolveSlidePatternX(kitchenDrawer50, true, settings),
+  "kitchen 450mm and 500mm slides share one hole pattern"
+);
+import_strict.default.deepEqual(
+  resolveSlidePatternX({ ...kitchenDrawer45, profileId: profile.id }, true, settings),
+  resolveSlidePatternX({ ...kitchenDrawer50, profileId: profile.id }, true, settings),
+  "profile-backed kitchen 450mm and 500mm slides share the 500mm pattern"
+);
+var kitchenSlideCoordinates = (slideDepthCm) => {
+  const kitchenCabinet2 = makeCabinet("base", 600, 720, 560, `Kitchen slide ${slideDepthCm}`);
+  kitchenCabinet2.isKitchen = true;
+  kitchenCabinet2.rows[0].columns[0].door = null;
+  kitchenCabinet2.rows[0].columns[0].drawers = [{ ...kitchenDrawer45, id: `kitchen-slide-${slideDepthCm}`, slideDepthCm }];
+  return drillOps([kitchenCabinet2], settings).filter((operation) => operation.type === "slide").map(({ part, x, y, dia }) => [part, x, y, dia]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+};
+import_strict.default.deepEqual(
+  kitchenSlideCoordinates(45),
+  kitchenSlideCoordinates(50),
+  "generated kitchen slide holes are identical for the 450mm and 500mm slides"
+);
+import_strict.default.deepEqual(
+  drawerSettingsFor({ ...kitchenDrawer45, profileId: profile.id }, settings, true),
+  drawerSettingsFor({ ...kitchenDrawer50, profileId: profile.id }, settings, true),
+  "profile-backed kitchen 450mm and 500mm drawers share their hardware parameters"
+);
+var kitchenBottomDepth = (slideDepthCm) => {
+  const kitchenCabinet2 = makeCabinet("base", 600, 720, 560, `Kitchen ${slideDepthCm}`);
+  kitchenCabinet2.isKitchen = true;
+  kitchenCabinet2.rows[0].columns[0].door = null;
+  kitchenCabinet2.rows[0].columns[0].drawers = [{ ...kitchenDrawer45, id: `kitchen-${slideDepthCm}`, slideDepthCm }];
+  const bottom = generateCabinetParts(kitchenCabinet2, settings).find((part) => part.name.includes("Kitchen drawer bottom"));
+  import_strict.default.ok(bottom, `${slideDepthCm}mm kitchen drawer bottom is generated`);
+  return bottom.h;
+};
+import_strict.default.equal(kitchenBottomDepth(50), 495, "500mm kitchen slide produces a 495mm bottom");
+import_strict.default.equal(kitchenBottomDepth(45), 445, "450mm kitchen slide produces a 445mm bottom");
+import_strict.default.equal(drawerBoxDims(600, drawer40, settings).backDeduct, 62, "40cm profile back deduction is length-specific");
+import_strict.default.equal(drawerBoxDims(600, drawer40, settings).boxD, 393, "40cm profile depth offset is length-specific");
+import_strict.default.equal(drawerBoxDims(600, drawer50, settings).backDeduct, 65, "50cm profile back deduction is length-specific");
+import_strict.default.equal(drawerBoxDims(600, drawer50, settings).boxD, 490, "50cm profile depth offset is length-specific");
+var editedDeductions = { ...settings, drawerProfiles: settings.drawerProfiles.map(
+  (item) => item.id === profile.id ? { ...item, parametersByLength: { ...item.parametersByLength, "50": { ...item.parametersByLength?.["50"], drawerBoxBackDeduct: 51, drawerBoxDepthFix: 10 } } } : item
+) };
+var editedProfileDrawer = { ...drawer50, boxBackDeductOverride: void 0, boxDepthFixOverride: void 0 };
+import_strict.default.equal(drawerSettingsFor(editedProfileDrawer, editedDeductions).drawerBoxBackDeduct, 51, "Edit Cabinet inherits the active profile's per-length back deduction");
+import_strict.default.equal(drawerSettingsFor(editedProfileDrawer, editedDeductions).drawerBoxDepthFix, 10, "Edit Cabinet inherits the active profile's per-length depth offset");
+import_strict.default.equal(drawerBoxDims(600, editedProfileDrawer, editedDeductions).backDeduct, 51, "generated drawer width uses the edited per-length back deduction");
+import_strict.default.equal(drawerBoxDims(600, editedProfileDrawer, editedDeductions).boxD, 490, "generated drawer depth uses the edited per-length depth offset");
+import_strict.default.equal(effectiveDrawerHoleY(drawer40, [drawer40], false, 0, settings), 74, "40cm slide has its own slide-hole Y start");
+import_strict.default.equal(effectiveDrawerHoleY(drawer50, [drawer50], false, 0, settings), 82, "50cm slide has its own slide-hole Y start");
+var kitchenStack = [
+  { ...drawer, id: "kitchen-lower", frontHeight: 220 },
+  { ...drawer, id: "kitchen-upper", frontHeight: 180 }
+];
+import_strict.default.equal(effectiveDrawerHoleY(kitchenStack[1], kitchenStack, true, 1, settings), 275, "kitchen final drawer uses the special last-drawer offset by default");
+var noKitchenLast = kitchenStack.map((item) => ({ ...item, isLastDrawer: false }));
+import_strict.default.equal(effectiveDrawerHoleY(noKitchenLast[1], noKitchenLast, true, 1, settings), 295, "unchecked last drawer uses the regular second-drawer sequence");
+var explicitKitchenLast = kitchenStack.map((item, index) => ({ ...item, isLastDrawer: index === 0 }));
+import_strict.default.equal(effectiveDrawerHoleY(explicitKitchenLast[0], explicitKitchenLast, true, 0, settings), 55, "explicit last-drawer selection moves the special offset to the selected drawer");
+import_strict.default.equal(effectiveDrawerHoleY(explicitKitchenLast[1], explicitKitchenLast, true, 1, settings), 295, "other drawers keep their normal sequence when a last drawer is selected");
+import_strict.default.deepEqual(resolveSlidePatternX(drawer50, false, settings), [50, 160, 260, 440], "profile per-length custom pattern wins");
+var cab40 = makeCabinet("base", 600, 720, 560, "Length 40 regression");
+cab40.rows[0].columns[0].drawers = [drawer40];
+cab40.rows[0].columns[0].door = null;
+var side40 = generateCabinetParts(cab40, settings).find((part) => part.name.includes("Drawer side"));
+import_strict.default.ok(side40, "40cm drawer side exists");
+import_strict.default.equal(side40.thickness, 18, "40cm profile thickness reaches the cut list");
+import_strict.default.equal(side40.grooves[0].width, 6.2, "40cm profile groove reaches the cut list");
+import_strict.default.equal(generateCabinetParts(cab40, settings).find((part) => part.name.includes("Drawer bottom"))?.thickness, 4, "40cm profile bottom thickness reaches the cut list");
+import_strict.default.ok(drillOps([cab40], settings).filter((op) => op.type === "slide").every((op) => op.dia === 5.2), "40cm slide-hole diameter reaches drilling output");
+var reloadedSettings = migrateSettings(JSON.parse(JSON.stringify(settings)));
+import_strict.default.deepEqual(reloadedSettings.drawerProfiles[0].boxDepthFixByLength, { "40": 7, "50": 10 }, "length-specific box dimensions survive migration/reload");
+import_strict.default.equal(reloadedSettings.drawerProfiles[0].parametersByLength?.["40"]?.drawerThk, 18, "full per-length parameters survive migration/reload");
+var customizedDrawer = { ...drawer, boxBackDeductOverride: 72, boxDepthFixOverride: 14, holePatternX: [55, 155, 255], isLastDrawer: true };
+import_strict.default.equal(drawerBoxDims(600, customizedDrawer, settings).backDeduct, 72, "per-drawer width deduction wins");
+import_strict.default.equal(drawerBoxDims(600, customizedDrawer, settings).boxD, 336, "per-drawer depth offset wins");
+import_strict.default.deepEqual(resolveSlidePatternX(customizedDrawer, false, settings), [55, 155, 255]);
+profile.holePatterns["35"] = [50, 120, 240];
+profile.parametersByLength["35"] = { holePatternX: [50, 120, 240] };
 profile.boxBackDeduct = 80;
 profile.boxDepthFix = 20;
-import_strict.default.deepEqual(resolveSlidePatternX(drawer, false, settings), [40, 100, 300], "assigned pattern detached from library");
-import_strict.default.equal(drawerBoxDims(600, drawer, settings).boxD, 341, "assigned depth stays pinned");
-import_strict.default.equal(backWidth(settings), 600 - settings.drawerBoxFrontDeduct - 60, "cut-list width stays pinned");
+profile.boxDepthFixByLength["50"] = 12;
+import_strict.default.notEqual(profileSignature(profile), drawer.pinnedProfileSig, "per-length profile edits are detected");
+import_strict.default.deepEqual(resolveSlidePatternX(drawer, false, settings), [50, 120, 240], "assigned drawers use the edited live profile pattern");
+import_strict.default.equal(drawerBoxDims(600, drawer, settings).boxD, 330, "assigned drawers use the edited live depth offset");
+var liveSlideYs = drillOps([cab], settings).filter((op) => op.type === "slide").map((op) => op.y);
+import_strict.default.ok([50, 120, 240].every((position) => liveSlideYs.includes(position)), `edited profile hole positions reach generated drilling (${liveSlideYs.join(", ")})`);
+var refreshedDrawer = { ...drawer, slideDepthCm: 50, ...assignDrawerProfile(profile.id, settings) };
+import_strict.default.equal(drawerBoxDims(600, refreshedDrawer, settings).boxD, 488, "refreshed drawer gets the updated length-specific offset");
+import_strict.default.equal(backWidth(settings), 600 - settings.drawerBoxFrontDeduct - 80, "cut-list dimensions follow the live profile");
 var reloaded = JSON.parse(JSON.stringify(cab));
 import_strict.default.deepEqual(duplicateCabinet(reloaded).rows[0].columns[0].drawers[0].profileSnapshot, drawer.profileSnapshot);
-import_strict.default.deepEqual(resolveSlidePatternX(reloaded.rows[0].columns[0].drawers[0], false, migrateSettings(settings)), [40, 100, 300]);
+var kitchenCabinet = makeCabinet("base", 600, 720, 560, "Kitchen last drawer");
+kitchenCabinet.isKitchen = true;
+kitchenCabinet.rows[0].columns[0].drawers = noKitchenLast;
+var kitchenSlideYs = drillOps([kitchenCabinet], settings).filter((op) => op.type === "slide").map((op) => op.y);
+import_strict.default.ok(kitchenSlideYs.includes(296), `unchecked final drawer hole Y reaches drilling output (${kitchenSlideYs.join(", ")})`);
+var savedDrawer = JSON.parse(JSON.stringify(customizedDrawer));
+import_strict.default.equal(drawerBoxDims(600, savedDrawer, migrateSettings(settings)).backDeduct, 72, "per-drawer deduction survives save/reload");
+import_strict.default.equal(drawerBoxDims(600, savedDrawer, migrateSettings(settings)).boxD, 336, "per-drawer depth survives save/reload");
+import_strict.default.deepEqual(resolveSlidePatternX(savedDrawer, false, migrateSettings(settings)), [55, 155, 255], "per-drawer pattern survives save/reload");
+import_strict.default.deepEqual(resolveSlidePatternX(reloaded.rows[0].columns[0].drawers[0], false, migrateSettings(settings)), [50, 120, 240]);
 var legacy = { ...drawer, ...assignDrawerProfile("", settings) };
-import_strict.default.deepEqual(resolveSlidePatternX(legacy, false, settings), settings.slideHolePatterns["35"], "unassigned drawers retain legacy drilling");
-import_strict.default.equal(drawerBoxDims(600, legacy, settings).boxD, 350 - settings.drawerBoxDepthFix);
+settings.slideHolePatterns["35"] = [70, 140, 210];
+import_strict.default.deepEqual(resolveSlidePatternX(legacy, false, settings), [70, 140, 210], "unassigned drawers follow the Settings drilling table");
+var legacyCab = JSON.parse(JSON.stringify(cab));
+legacyCab.rows[0].columns[0].drawers = [legacy];
+var legacySlideYs = drillOps([legacyCab], settings).filter((op) => op.type === "slide").map((op) => op.y);
+import_strict.default.ok([70, 140, 210].every((position) => legacySlideYs.includes(position)), "Settings table positions reach generated drilling for unassigned drawers");
+import_strict.default.equal(drawerBoxDims(600, legacy, settings).boxD, 330, "default profile depth offset applies when the drawer is unassigned");
 import_strict.default.deepEqual(resolveSlidePatternX({ ...drawer, holePatternX: [50, 150] }, false, settings), [50, 150], "manual override wins");
-console.log("PASS hardware: cut-list width, frozen patterns/deductions, save/duplicate, legacy behavior, manual override");
+console.log("PASS hardware: live profile-to-drilling connection, per-length patterns, overrides, and save/reload");

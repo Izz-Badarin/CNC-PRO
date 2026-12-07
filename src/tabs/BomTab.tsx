@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { allParts, bandingByMaterial, columnFaceWidth, columnLayout, doorDims, effectiveHingeCount, generatePanelParts, glassDoorRefs, kickH, stackOn, stackedHeights, columnHasDrawers, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "../lib/model";
+import { allPartsMerged, bandingByMaterial, columnFaceWidth, columnLayout, doorDims, effectiveHingeCount, glassDoorRefs, kickH, stackOn, stackedHeights, columnHasDrawers, type CutListOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "../lib/model";
 import { nestParts } from "../lib/nesting";
 import { bomOrderQty, plyMaterialById, wastePctOf } from "../lib/defaults";
 import type { Cabinet, Customer, PanelItem, ProjectInfo, Settings } from "../types";
@@ -8,6 +8,7 @@ import { bomReportHtml, download, openPrintWindow } from "../lib/export";
 import { explodedReportHtml } from "../lib/explodedReport";
 import { captureAllCabinetShots, type CabShots } from "../lib/cabShots";
 import { FileText, FileSpreadsheet, Printer, Camera, Layers, PackageOpen, Loader2 } from "lucide-react";
+import { bomCostKey, formatBomMoney, normalizeBomCurrency } from "../lib/bomCosting";
 
 interface Props {
   cabinets: Cabinet[];
@@ -18,9 +19,11 @@ interface Props {
   /** cut-list manual 90° rotations — every quantity below reflects them */
   rotation?: RotationOverrides;
   project?: ProjectInfo | null;
+  setProject: (project: ProjectInfo) => void;
   customers?: Customer[] | null;
   skipNest?: SkipNestOverrides;
   sizeOverride?: SizeOverrides;
+  cutListOverrides?: CutListOverrides;
 }
 
 interface BomRow {
@@ -31,12 +34,16 @@ interface BomRow {
   note?: string;
 }
 
-export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation = {}, skipNest = {}, sizeOverride = {}, project = null, customers = null }: Props) {
+export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation = {}, skipNest = {}, sizeOverride = {}, cutListOverrides = {}, project = null, setProject, customers = null }: Props) {
   const [lastScreenshot, setLastScreenshot] = useState<string | null>(null);
   /** automatic ISO/front/left/exploded photos per cabinet — captured headlessly on demand */
   const [autoPhotos, setAutoPhotos] = useState(true);
   const [capturing, setCapturing] = useState<{ done: number; total: number } | null>(null);
+  const [currencyDraft, setCurrencyDraft] = useState(project?.bomCurrency ?? "USD");
   const wastePct = wastePctOf(settings);
+  const currency = normalizeBomCurrency(project?.bomCurrency);
+
+  useEffect(() => setCurrencyDraft(project?.bomCurrency ?? "USD"), [project?.bomCurrency]);
 
   // reads the overall 3D PNG captured in 3D View (E1)
   useEffect(() => {
@@ -51,7 +58,7 @@ export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation =
     let hinges = 0, railMm = 0;
     // shelf PINS are hardware: 4 per shelf (2 per side), independent of how many
     // holes are drilled — the Drilling tab keeps the hole-op count (e.g. 132)
-    const allForPins = allParts(cabinets, settings, grain, panels, rotation);
+    const allForPins = allPartsMerged(cabinets, settings, grain, panels, rotation, {}, {}, cutListOverrides);
     const totalShelves = allForPins.filter((p) => p.name.startsWith("Shelf")).reduce((a, p) => a + p.qty, 0);
     const shelfPins = totalShelves * 4;
     const slides: Record<number, number> = {};
@@ -64,9 +71,9 @@ export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation =
       materials[m] = (materials[m] ?? 0) + (p.w / 1000) * (p.h / 1000) * p.qty;
       if (p.material === "back") backArea[m] = (backArea[m] ?? 0) + (p.w / 1000) * (p.h / 1000) * p.qty;
     };
-    generatePanelParts(panels, settings).forEach(addArea);
+    allPartsMerged([], settings, grain, panels, rotation, {}, {}, cutListOverrides).forEach(addArea);
     cabinets.forEach((cab) => {
-      allParts([cab], settings, grain, [], rotation).forEach(addArea);
+      allPartsMerged([cab], settings, grain, [], rotation, {}, {}, cutListOverrides).forEach(addArea);
       // HINGES are counted ONCE, from the door definitions below (loop + full
       // door). drillOps() is NOT used for the BOM count — its hinge cups are
       // the same cups the door loop counts, so adding both doubled the BOM
@@ -118,7 +125,7 @@ export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation =
     // nest-only size overrides are honored exactly like the Nesting tab.
     // (The material-area lines above still count every part — a part cut
     // outside the nesting batch still consumes board.)
-    nestParts(allParts(cabinets, settings, grain, panels, rotation, skipNest, sizeOverride), settings).forEach((g) => {
+    nestParts(allPartsMerged(cabinets, settings, grain, panels, rotation, skipNest, sizeOverride, cutListOverrides), settings).forEach((g) => {
       const k = `${g.material}@${g.matId ?? "def"}`;
       sheetCount[k] = (sheetCount[k] ?? 0) + g.sheets.length;
     });
@@ -171,15 +178,30 @@ export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation =
     if (railMm>0) rows.push({category:"Hardware",item:"Hanging rails",qty:Math.round((railMm/1000)*10)/10,unit:"m",note:"ordered per meter · each rail spans the column width · suits/dresses"});
     if (shelfPins>0) rows.push({category:"Hardware",item:"Shelf pins (32mm)",qty:shelfPins,unit:"pcs",note:`${totalShelves} shelves ×4`});
     return rows;
-  }, [cabinets, settings, panels, grain, rotation]);
+  }, [cabinets, settings, panels, grain, rotation, skipNest, sizeOverride, cutListOverrides]);
 
   const exportCsv = () => {
-    const h = `Category,Item,Net qty,Order qty (+${wastePct}% waste),Unit,Note`;
-    const l = bom.map((r) => `${r.category},${r.item},${r.qty},${bomOrderQty(r.qty, r.unit, r.item, wastePct)},${r.unit},${r.note??""}`);
+    const csvCell = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+    const h = ["Category", "Item", "Net qty", `Order qty (+${wastePct}% waste)`, "Unit", "Unit cost", "Extended cost", "Currency", "Note"].map(csvCell).join(",");
+    const l = bom.map((r) => {
+      const cost = project?.bomUnitCosts?.[bomCostKey(r.category, r.item, r.unit)];
+      const lineTotal = Number.isFinite(cost) ? bomOrderQty(r.qty, r.unit, r.item, wastePct) * cost! : "";
+      return [r.category, r.item, r.qty, bomOrderQty(r.qty, r.unit, r.item, wastePct), r.unit, cost ?? "", lineTotal, currency, r.note ?? ""].map(csvCell).join(",");
+    });
     download("bom.csv", [h,...l].join("\n"), "text/csv");
   };
   const exportHtml = () => {
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>BOM</title><style>body{font-family:Arial,sans-serif;padding:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 10px;text-align:left}th{background:#eee}</style></head><body><h1>Bill of Materials</h1><p>Order = net + ${wastePct}% waste only for edge banding, shelf pins and hinges — all other items are ordered at the exact net quantity.</p><table><thead><tr><th>Category</th><th>Item</th><th>Net</th><th>Order (+${wastePct}%)</th><th>Unit</th><th>Note</th></tr></thead><tbody>${bom.map((r)=>`<tr><td>${r.category}</td><td>${r.item}</td><td>${r.qty}</td><td><b>${bomOrderQty(r.qty, r.unit, r.item, wastePct)}</b></td><td>${r.unit}</td><td>${r.note??""}</td></tr>`).join("")}</tbody></table></body></html>`;
+    const escape = (value: string) => value.replace(/[<>&'"]/g, (char) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&#39;", '"': "&quot;" }[char]!));
+    const rows = bom.map((r) => {
+      const cost = project?.bomUnitCosts?.[bomCostKey(r.category, r.item, r.unit)];
+      const lineTotal = Number.isFinite(cost) ? bomOrderQty(r.qty, r.unit, r.item, wastePct) * cost! : null;
+      return `<tr><td>${escape(r.category)}</td><td>${escape(r.item)}</td><td>${r.qty}</td><td><b>${bomOrderQty(r.qty, r.unit, r.item, wastePct)}</b></td><td>${escape(r.unit)}</td><td>${cost == null ? "" : formatBomMoney(cost, currency)}</td><td>${lineTotal == null ? "" : formatBomMoney(lineTotal, currency)}</td><td>${escape(r.note ?? "")}</td></tr>`;
+    }).join("");
+    const total = bom.reduce((sum, r) => {
+      const cost = project?.bomUnitCosts?.[bomCostKey(r.category, r.item, r.unit)];
+      return sum + (Number.isFinite(cost) ? bomOrderQty(r.qty, r.unit, r.item, wastePct) * cost! : 0);
+    }, 0);
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>BOM</title><style>body{font-family:Arial,sans-serif;padding:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 10px;text-align:left}th{background:#eee}.num{text-align:right}</style></head><body><h1>Bill of Materials</h1><p>Order = net + ${wastePct}% waste only for edge banding, shelf pins and hinges — all other items are ordered at the exact net quantity. Cost estimate covers priced material/hardware only; labor and taxes are excluded.</p><table><thead><tr><th>Category</th><th>Item</th><th>Net</th><th>Order (+${wastePct}%)</th><th>Unit</th><th>Unit cost</th><th>Extended cost</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table><h2>Priced materials & hardware subtotal: ${formatBomMoney(total, currency)}</h2></body></html>`;
     download("bom.html", html, "text/html");
   };
 
@@ -226,6 +248,30 @@ export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation =
     else download(`Exploded-Report-${(project?.name || "project").replace(/[^\w\-]+/g, "_")}.html`, html, "text/html");
   };
 
+  const bomCostTotal = bom.reduce((sum, row) => {
+    const unitCost = project?.bomUnitCosts?.[bomCostKey(row.category, row.item, row.unit)];
+    return sum + (Number.isFinite(unitCost) ? bomOrderQty(row.qty, row.unit, row.item, wastePct) * unitCost! : 0);
+  }, 0);
+  const pricedBomLines = bom.filter((row) => Number.isFinite(project?.bomUnitCosts?.[bomCostKey(row.category, row.item, row.unit)])).length;
+  const setUnitCost = (key: string, rawValue: string) => {
+    const costs = { ...(project?.bomUnitCosts ?? {}) };
+    if (rawValue.trim() === "") {
+      delete costs[key];
+    } else {
+      const value = Number(rawValue);
+      if (!Number.isFinite(value) || value < 0) return;
+      costs[key] = value;
+    }
+    setProject({ ...(project ?? { name: "Untitled Project", type: "", customerId: null, status: "draft", notes: "" }), bomUnitCosts: costs });
+  };
+  const commitCurrency = () => {
+    if (!/^[A-Z]{3}$/.test(currencyDraft.trim())) {
+      setCurrencyDraft(currency);
+      return;
+    }
+    setProject({ ...(project ?? { name: "Untitled Project", type: "", customerId: null, status: "draft", notes: "" }), bomCurrency: currencyDraft.trim().toUpperCase() });
+  };
+
   return (
     <div className="space-y-4 anim-rise">
       <div className="card p-4">
@@ -269,9 +315,26 @@ export function BomTab({ cabinets, settings, panels = [], grain = {}, rotation =
 
       <div className="overflow-x-auto rounded-xl border border-white/[0.06]">
         <table className="tbl w-full">
-          <thead className="bg-ink-900/80 text-ink-300"><tr><th>Category</th><th>Item</th><th className="!text-right" title="Real (net) quantity">Net</th><th className="!text-right" title={`Order = net + ${wastePct}% waste ONLY for edge banding, shelf pins and hinges; all other items are ordered at the exact net (Settings → BOM)`}>Order (+{wastePct}%)</th><th>Unit</th><th>Note</th></tr></thead>
-          <tbody>{bom.map((r,i) => (<tr key={i} className="border-t border-white/[0.04] hover:bg-ink-900/40"><td className="text-ink-400">{r.category}</td><td>{r.item}</td><td className="!text-right font-mono text-ink-300">{r.qty}</td><td className="!text-right font-mono font-semibold text-emerald-300">{bomOrderQty(r.qty, r.unit, r.item, wastePct)}</td><td className="text-ink-400">{r.unit}</td><td className="text-ink-500 text-[11px]">{r.note??""}</td></tr>))}</tbody>
+          <caption className="sr-only">BOM quantities, editable unit prices, and estimated extended cost</caption>
+          <thead className="bg-ink-900/80 text-ink-300"><tr><th scope="col">Category</th><th scope="col">Item</th><th scope="col" className="!text-right" title="Real (net) quantity">Net</th><th scope="col" className="!text-right" title={`Order = net + ${wastePct}% waste ONLY for edge banding, shelf pins and hinges; all other items are ordered at the exact net (Settings → BOM)`}>Order (+{wastePct}%)</th><th scope="col">Unit</th><th scope="col">Unit cost</th><th scope="col">Extended cost</th><th scope="col">Note</th></tr></thead>
+          <tbody>{bom.map((r,i) => {
+            const key = bomCostKey(r.category, r.item, r.unit);
+            const unitCost = project?.bomUnitCosts?.[key];
+            const ordered = bomOrderQty(r.qty, r.unit, r.item, wastePct);
+            return <tr key={i} className="border-t border-white/[0.04] hover:bg-ink-900/40"><td className="text-ink-400">{r.category}</td><td>{r.item}</td><td className="!text-right font-mono text-ink-300">{r.qty}</td><td className="!text-right font-mono font-semibold text-emerald-300">{ordered}</td><td className="text-ink-400">{r.unit}</td><td><input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Unit cost for ${r.item}`} className="inp w-28 !px-2 !py-1 text-right font-mono" value={unitCost ?? ""} onChange={(event) => setUnitCost(key, event.target.value)} /></td><td className="!text-right font-mono text-ink-200">{unitCost == null ? "—" : formatBomMoney(ordered * unitCost, currency)}</td><td className="text-ink-500 text-[11px]">{r.note??""}</td></tr>;
+          })}</tbody>
         </table>
+      </div>
+      <div className="card flex flex-wrap items-center justify-between gap-4 p-4">
+        <div>
+          <h3 className="text-[13px] font-semibold text-ink-100">Materials & hardware estimate</h3>
+          <p className="mt-1 text-[11px] text-ink-400">{pricedBomLines} of {bom.length} BOM lines priced · based on order quantities · excludes labor, tax, and overhead.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="text-[11px] text-ink-400" htmlFor="bom-currency">Currency</label>
+          <input id="bom-currency" className="inp w-20 uppercase" aria-label="Currency code" maxLength={3} value={currencyDraft} onChange={(event) => setCurrencyDraft(event.target.value.toUpperCase())} onBlur={commitCurrency} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+          <strong className="text-lg font-bold text-emerald-300">{formatBomMoney(bomCostTotal, currency)}</strong>
+        </div>
       </div>
     </div>
   );

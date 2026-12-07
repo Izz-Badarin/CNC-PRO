@@ -1,13 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, FileSpreadsheet, FileText, LayoutList, Printer, Tags, Lock, RotateCw } from "lucide-react";
 import type { Cabinet, PanelItem, Settings } from "../types";
 import { MATERIAL_LABEL } from "../types";
-import { allPartsMerged, bandLengthMm, bandStr, partToggleId, type GrainOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "../lib/model";
+import { allPartsMerged, bandLengthMm, bandStr, partToggleId, type CutListOverrides, type GrainOverrides, type RotationOverrides, type SizeOverrides, type SkipNestOverrides } from "../lib/model";
 import { partMatName, plyMaterialById } from "../lib/defaults";
 import { cutListCsv, cutListHtml, download, labelsHtml, openPrintWindow } from "../lib/export";
 import { partColor } from "../lib/nesting";
-import { Btn, Chip, Empty, Stat } from "../components/ui";
+import { Btn, Chip, Empty, Num, Stat } from "../components/ui";
 import { useDebounced } from "../lib/useDebounced";
+import { collectProductionIssues, type ProductionIssue } from "../lib/preflight";
+import { ProductionPreflight } from "../components/ProductionPreflight";
 
 /* English-only labels */
 const L: Record<string, string> = {
@@ -50,7 +52,10 @@ export function CutListTab({
   setSkipNest,
   sizeOverride = {},
   setSizeOverride,
+  cutListOverrides = {},
+  setCutListOverrides,
   setRotation,
+  onNavigateToIssue,
 }: {
   cabinets: Cabinet[];
   settings: Settings;
@@ -63,17 +68,31 @@ export function CutListTab({
   setSkipNest: (fn: (s: SkipNestOverrides) => SkipNestOverrides) => void;
   sizeOverride: SizeOverrides;
   setSizeOverride: (fn: (s: SizeOverrides) => SizeOverrides) => void;
+  cutListOverrides?: CutListOverrides;
+  setCutListOverrides: (fn: (overrides: CutListOverrides) => CutListOverrides) => void;
+  onNavigateToIssue?: (issue: ProductionIssue) => void;
 }) {
   // heavy recompute — let typing settle first
   const dCabinets = useDebounced(cabinets, 180);
   const dSettings = useDebounced(settings, 180);
   const dPanels = useDebounced(panels, 180);
   const parts = useMemo(
-    () => allPartsMerged(dCabinets, dSettings, grain, dPanels, rotation, skipNest, sizeOverride),
-    [dCabinets, dSettings, grain, dPanels, rotation, skipNest, sizeOverride],
+    () => allPartsMerged(dCabinets, dSettings, grain, dPanels, rotation, skipNest, sizeOverride, cutListOverrides),
+    [dCabinets, dSettings, grain, dPanels, rotation, skipNest, sizeOverride, cutListOverrides],
   );
+  const autoPartNumber = useMemo(() => new Map(parts.map((p, index) => [partToggleId(p), index + 1])), [parts]);
   const [filterCab, setFilterCab] = useState<string>("all");
   const [filterMat, setFilterMat] = useState<string>("all");
+  const [cutListDrafts, setCutListDrafts] = useState<Record<string, string>>({});
+  const [allowInvalidExport, setAllowInvalidExport] = useState(false);
+  const preflightIssues = useMemo(
+    () => collectProductionIssues(cabinets, settings, panels, sizeOverride, grain, rotation, skipNest, cutListOverrides),
+    [cabinets, settings, panels, sizeOverride, grain, rotation, skipNest, cutListOverrides],
+  );
+  const blockingIssues = preflightIssues.filter((issue) => issue.level === "error");
+  const blockingFingerprint = blockingIssues.map((issue) => `${issue.area}:${issue.message}`).join("|");
+  const exportBlocked = blockingIssues.length > 0 && !allowInvalidExport;
+  useEffect(() => setAllowInvalidExport(false), [blockingFingerprint]);
   const toggleSkipNest = (cid: string) =>
     setSkipNest((s) => {
       const n = { ...s };
@@ -97,6 +116,26 @@ export function CutListTab({
       delete n[cid];
       return n;
     });
+  const setCutListField = (cid: string, field: "number" | "qty", value: number | null) =>
+    setCutListOverrides((current) => {
+      const next = { ...current };
+      const row = { ...(next[cid] ?? {}) };
+      if (value === null) delete row[field];
+      else if (field === "number") row.number = value;
+      else row.qty = value;
+      if (Object.keys(row).length) next[cid] = row;
+      else delete next[cid];
+      return next;
+    });
+  const finishCutListEdit = (cid: string, field: "number" | "qty", value: string) => {
+    const parsed = value.trim() === "" ? null : Number(value);
+    if (parsed === null || (Number.isInteger(parsed) && parsed >= 1)) setCutListField(cid, field, parsed);
+    setCutListDrafts((drafts) => {
+      const next = { ...drafts };
+      delete next[`${cid}:${field}`];
+      return next;
+    });
+  };
   const filtered = useMemo(
     () =>
       parts.filter(
@@ -175,20 +214,28 @@ export function CutListTab({
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Btn size="sm" onClick={() => download("cut-list.csv", cutListCsv(cabinets, settings, grain, panels, rotation, sizeOverride), "text/csv")}>
+          <Btn size="sm" disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => download("cut-list.csv", cutListCsv(cabinets, settings, grain, panels, rotation, sizeOverride, cutListOverrides), "text/csv")}>
             <FileSpreadsheet size={14} /> {t(lang, "csv")}
           </Btn>
-          <Btn size="sm" variant="ok" onClick={() => openPrintWindow(cutListHtml(cabinets, settings, grain, panels, rotation, sizeOverride))}>
+          <Btn size="sm" variant="ok" disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => openPrintWindow(cutListHtml(cabinets, settings, grain, panels, rotation, sizeOverride, cutListOverrides))}>
             <FileText size={14} /> {t(lang, "print")}
           </Btn>
-          <Btn size="sm" variant="warn" onClick={() => openPrintWindow(cutListHtml(cabinets, settings, grain, panels, rotation, sizeOverride))}>
+          <Btn size="sm" variant="warn" disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => openPrintWindow(cutListHtml(cabinets, settings, grain, panels, rotation, sizeOverride, cutListOverrides))}>
             <Printer size={14} /> {t(lang, "pdf")}
           </Btn>
-          <Btn size="sm" onClick={() => openPrintWindow(labelsHtml(cabinets, settings, grain, panels, rotation, sizeOverride))}>
+          <Btn size="sm" disabled={exportBlocked} title={exportBlocked ? "Resolve preflight errors or check the reviewed override" : undefined} onClick={() => openPrintWindow(labelsHtml(cabinets, settings, grain, panels, rotation, sizeOverride, cutListOverrides))}>
             <Tags size={14} /> {t(lang, "labels")}
           </Btn>
         </div>
       </div>
+
+      <ProductionPreflight issues={preflightIssues} onNavigate={onNavigateToIssue} />
+      {blockingIssues.length > 0 && (
+        <label className="mb-3 flex cursor-pointer items-start gap-2 rounded-lg border border-red-400/20 bg-red-400/[0.04] p-2.5 text-[11px] text-red-100">
+          <input type="checkbox" className="chk mt-0.5" checked={allowInvalidExport} onChange={(e) => setAllowInvalidExport(e.target.checked)} />
+          I reviewed the blocking issues and want to export anyway
+        </label>
+      )}
 
       <div className="flex gap-2.5 mt-4 flex-wrap">
         <Stat label={t(lang, "parts")} value={String(totalParts)} />
@@ -321,19 +368,21 @@ export function CutListTab({
             </div>
             <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
               <table className="tbl w-full min-w-[860px]">
+                <caption className="sr-only">{matLabel} {thk} mm material cut list</caption>
                 <thead className="bg-ink-900/80">
                   <tr>
-                    <th className="!text-center" title="Included in nesting — uncheck to exclude this part from sheet nesting + DXF (it stays in the cut list & BOM)">In nesting</th>
-                    <th>#</th>
-                    <th>{t(lang, "cabinets")}</th>
-                    <th>{t(lang, "part")}</th>
-                    <th className="!text-center" title="Rotate this piece 90° — length ↔ width, holes, grooves and banding all follow; nesting, DXF, drilling and BOM update to match">
+                    <th scope="col" className="!text-center" title="Included in nesting — uncheck to exclude this part from sheet nesting + DXF (it stays in the cut list & BOM)">In nesting</th>
+                    <th scope="col">#</th>
+                    <th scope="col">{t(lang, "cabinets")}</th>
+                    <th scope="col">{t(lang, "part")}</th>
+                    <th scope="col" className="!text-center" title="Rotate this piece 90° — length ↔ width, holes, grooves and banding all follow; nesting, DXF, drilling and BOM update to match">
                       <RotateCw size={13} className="inline text-cyan-300" />
                     </th>
-                    <th className="!text-center" title={`${t(lang, "grainHint")} (group — toggles every row below)`}>
+                    <th scope="col" className="!text-center" title={`${t(lang, "grainHint")} (group — toggles every row below)`}>
                       <input
                         type="checkbox"
                         className="chk"
+                        aria-label={`Lock grain direction for all ${matLabel} ${thk} mm parts`}
                         checked={groupLocked}
                         ref={(el) => {
                           if (el) el.indeterminate = groupSome && !groupLocked;
@@ -341,13 +390,13 @@ export function CutListTab({
                         onChange={(e) => setGroupGrain(e.target.checked)}
                       />
                     </th>
-                    <th className="!text-right" title="Nest-only Length (mm) — editable for the sheet; the 3D model is unchanged">{t(lang, "length")}</th>
-                    <th className="!text-right" title="Nest-only Width (mm) — editable for the sheet; the 3D model is unchanged">{t(lang, "width")}</th>
-                    <th className="!text-right">{t(lang, "qty")}</th>
-                    <th>{t(lang, "banding")}</th>
-                    <th className="!text-right" title="Total banded-edge length for this row (incl. qty) — edge-banding tape to buy">{t(lang, "bend")}</th>
-                    <th className="!text-right">{t(lang, "holes")}</th>
-                    <th>{t(lang, "shape")}</th>
+                    <th scope="col" className="!text-right" title="Nest-only Length (mm) — editable for the sheet; the 3D model is unchanged">{t(lang, "length")}</th>
+                    <th scope="col" className="!text-right" title="Nest-only Width (mm) — editable for the sheet; the 3D model is unchanged">{t(lang, "width")}</th>
+                    <th scope="col" className="!text-right">{t(lang, "qty")}</th>
+                    <th scope="col">{t(lang, "banding")}</th>
+                    <th scope="col" className="!text-right" title="Total banded-edge length for this row (incl. qty) — edge-banding tape to buy">{t(lang, "bend")}</th>
+                    <th scope="col" className="!text-right">{t(lang, "holes")}</th>
+                    <th scope="col">{t(lang, "shape")}</th>
                   </tr>
                 </thead>
                 <tbody className="bg-ink-850/60">
@@ -361,11 +410,24 @@ export function CutListTab({
                             type="checkbox"
                             className="chk"
                             checked={!p.skipNest}
+                            aria-label={`${p.skipNest ? "Include" : "Exclude"} ${p.name} from nesting`}
                             title={p.skipNest ? "Excluded from nesting — tick to include it again" : "Included in sheet nesting — untick to exclude it"}
                             onChange={() => toggleSkipNest(id)}
                           />
                         </td>
-                        <td className="text-ink-500">{i + 1}</td>
+                        <td>
+                          <input
+                            type="number"
+                            min={1}
+                            step={1}
+                            className="w-[58px] rounded-md border border-white/10 bg-ink-900/80 px-1 py-0.5 text-right font-mono text-[12px] text-ink-100 focus:border-amber-400/60 focus:outline-none"
+                            value={cutListDrafts[`${id}:number`] ?? String(p.partNumber ?? autoPartNumber.get(id) ?? i + 1)}
+                            aria-label={`Cut-list number for ${p.name}`}
+                            title="Editable cut-list line number"
+                            onChange={(e) => setCutListDrafts((drafts) => ({ ...drafts, [`${id}:number`]: e.target.value }))}
+                            onBlur={(e) => finishCutListEdit(id, "number", e.target.value)}
+                          />
+                        </td>
                         <td className="text-ink-300">{p.cabName}</td>
                         <td>
                           <span className="inline-flex items-center gap-2">
@@ -389,11 +451,14 @@ export function CutListTab({
                         </td>
                         <td className="!text-center">
                           <button
+                            type="button"
                             className={`inline-flex items-center justify-center rounded-md border p-1 ${
                               rotated
                                 ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
                                 : "border-white/10 text-ink-400 hover:border-cyan-400/40 hover:text-cyan-300"
                             }`}
+                            aria-label={rotated ? `Undo rotation of ${p.name}` : `Rotate ${p.name} 90 degrees`}
+                            aria-pressed={rotated}
                             title={rotated ? "Undo the manual 90° rotation" : "Rotate this piece 90° (nesting, DXF, drilling and BOM follow)"}
                             onClick={() => toggleRotate(id)}
                           >
@@ -405,22 +470,21 @@ export function CutListTab({
                             type="checkbox"
                             className="chk"
                             checked={p.grain}
+                            aria-label={`Lock grain direction for ${p.name}`}
                             title={t(lang, "grainHint")}
                             onChange={(e) => setGrain((g) => ({ ...g, [id]: e.target.checked }))}
                           />
                         </td>
                         <td className="!text-right font-mono">
                           {p.shape === "rect" ? (
-                            <input
-                              type="number"
-                              className={`w-[74px] rounded-md border px-1 py-0.5 text-right font-mono text-[12px] text-ink-100 focus:outline-none ${
+                            <Num
+                              className={`!w-[74px] !px-1 !py-0.5 !text-right font-mono text-[12px] ${
                                 p.sizeOverride ? "border-amber-400/50 bg-amber-400/5 text-amber-200" : "border-white/10 bg-ink-900/80 focus:border-amber-400/60"
                               }`}
                               value={p.w}
                               min={1}
-                              step={1}
-                              title="Nest-only Length (mm) — used for sheet nesting + DXF only, NOT the 3D model"
-                              onChange={(e) => setSizeOverrideVal(id, +e.target.value, p.h)}
+                              aria-label={`Nest-only length in millimeters for ${p.name}`}
+                              onChange={(value) => setSizeOverrideVal(id, value, p.h)}
                             />
                           ) : (
                             p.w
@@ -428,22 +492,32 @@ export function CutListTab({
                         </td>
                         <td className="!text-right font-mono">
                           {p.shape === "rect" ? (
-                            <input
-                              type="number"
-                              className={`w-[74px] rounded-md border px-1 py-0.5 text-right font-mono text-[12px] text-ink-100 focus:outline-none ${
+                            <Num
+                              className={`!w-[74px] !px-1 !py-0.5 !text-right font-mono text-[12px] ${
                                 p.sizeOverride ? "border-amber-400/50 bg-amber-400/5 text-amber-200" : "border-white/10 bg-ink-900/80 focus:border-amber-400/60"
                               }`}
                               value={p.h}
                               min={1}
-                              step={1}
-                              title="Nest-only Width (mm) — used for sheet nesting + DXF only, NOT the 3D model"
-                              onChange={(e) => setSizeOverrideVal(id, p.w, +e.target.value)}
+                              aria-label={`Nest-only width in millimeters for ${p.name}`}
+                              onChange={(value) => setSizeOverrideVal(id, p.w, value)}
                             />
                           ) : (
                             p.h
                           )}
                         </td>
-                        <td className="!text-right font-mono text-amber-300">{p.qty}</td>
+                        <td className="!text-right font-mono text-amber-300">
+                          <input
+                            type="number"
+                            min={1}
+                            step={1}
+                            className="w-[64px] rounded-md border border-white/10 bg-ink-900/80 px-1 py-0.5 text-right font-mono text-[12px] text-amber-200 focus:border-amber-400/60 focus:outline-none"
+                            value={cutListDrafts[`${id}:qty`] ?? String(p.qty)}
+                            aria-label={`Quantity for ${p.name}`}
+                            title="Editable cut quantity; updates totals and nesting"
+                            onChange={(e) => setCutListDrafts((drafts) => ({ ...drafts, [`${id}:qty`]: e.target.value }))}
+                            onBlur={(e) => finishCutListEdit(id, "qty", e.target.value)}
+                          />
+                        </td>
                         <td className="font-mono text-[11px] text-ink-300">{bandStr(p.band)}</td>
                         <td className="!text-right font-mono">{bandLengthMm(p) > 0 ? ((bandLengthMm(p) * p.qty) / 1000).toFixed(2) : "—"}</td>
                         <td className="!text-right font-mono">{p.holes.length * p.qty || "—"}</td>

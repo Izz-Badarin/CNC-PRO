@@ -1,11 +1,20 @@
-/* CNC Cabinet Designer Pro — offline service worker v5
+/* CNC Cabinet Designer Pro — offline service worker v18
+   v18: keeps the application tab row visible while the project toolbar auto-hides.
+   v12: small nesting groups explore remnant-focused randomized layouts.
+   v11: Nesting candidates include the largest verified rectangular remnant.
+   v10: long panels fit without consuming part clearance at the sheet edge.
+   v9: quantity controls edit existing nesting parts using cut-list overrides.
+   v8: refreshes the Nesting tab with visible quantity controls for saved panels.
+   v7: refreshes cached application code so legacy default-material nesting
+       groups are merged with the active project plywood.
+   v6: refreshes cached application code so offline installs pick up current fixes.
    v5: cache cleanup is scoped to CNC-PRO caches only (never deletes other
        apps' caches on a shared origin). Previous notes:
    v4: cache-name bump (BOM hinge double-count fix + kitchen drawer settings).
    Robust offline for plane mode: cache-first, navigation fallback, background sync safe.
    Works when served via http(s) — file:// can't use SW, but single-file build works there without SW.
 */
-const CACHE = "cnc-cabinet-designer-v5";
+const CACHE = "cnc-cabinet-designer-v18";
 const PRECACHE = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (event) => {

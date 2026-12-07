@@ -1,11 +1,52 @@
 import { useState } from "react";
 import { AlertTriangle, BadgeCheck, Copy, Download, Plus, Trash2, Upload, Wrench } from "lucide-react";
-import type { DrawerSlideProfile, Settings } from "../types";
-import { AVAILABLE_DRAWER_DEPTHS, DOMICILE_PROFILE_ID, migrateDrawerProfile, normalizeDrawerProfiles, uid } from "../lib/defaults";
+import type { DrawerLengthParameters, DrawerSlideProfile, Settings } from "../types";
+import { AVAILABLE_DRAWER_DEPTHS, DOMICILE_PROFILE_ID, migrateDrawerProfile, normalizeDrawerProfiles, uid, updateSlideHolePattern, validateDrawerProfile } from "../lib/defaults";
 import { Btn, Chip, Field, Num } from "./ui";
 
 /** every profile in the library, DOMICILE guaranteed present */
 const listOf = (S: Settings) => normalizeDrawerProfiles(S.drawerProfiles);
+const LENGTH_PARAMETER_FIELDS: { key: Exclude<keyof DrawerLengthParameters, "holePatternX" | "drawerBoxBackDeduct" | "drawerBoxDepthFix">; label: string }[] = [
+  { key: "drawerThk", label: "Box side thickness" },
+  { key: "drawerBottomThk", label: "Drawer bottom sheet thickness" },
+  { key: "drawerSideHeightDeduct", label: "Side height deduction" },
+  { key: "drawerFrontBackHeightDeduct", label: "Front/back height deduction" },
+  { key: "drawerSideMinHeight", label: "Minimum side height" },
+  { key: "drawerFrontBackMinHeight", label: "Minimum front/back height" },
+  { key: "drawerBoxMinWidth", label: "Minimum box width" },
+  { key: "drawerBoxMinDepth", label: "Minimum box depth" },
+  { key: "drawerBoxFrontDeduct", label: "Box front width deduction" },
+  { key: "drawerBoxHiddenExtra", label: "Hidden box extra deduction" },
+  { key: "drawerGrooveMinLength", label: "Minimum groove length" },
+  { key: "drawerBottomWidthExtra", label: "Bottom width extra" },
+  { key: "drawerCornerHoleOffset", label: "Connector hole inset" },
+  { key: "drawerCornerHoleDiameter", label: "Connector hole diameter" },
+  { key: "hiddenFrontDeduct", label: "Hidden MDF front deduction" },
+  { key: "hiddenFrontInset", label: "Hidden MDF front inset" },
+  { key: "slideHoleDiameter", label: "Slide-hole diameter" },
+  { key: "grooveWidth", label: "Bottom groove width" },
+  { key: "grooveFromBottom", label: "Groove from side bottom" },
+  { key: "grooveShorter", label: "Groove shorter than side" },
+  { key: "drawerHoleYStart", label: "First slide-hole Y" },
+  { key: "drawerHoleYStep", label: "Slide-hole Y step" },
+  { key: "kitchenHoleYStart", label: "Kitchen first slide-hole Y" },
+  { key: "kitchenHoleLastOffset", label: "Kitchen last slide-hole offset" },
+  { key: "kitchenDrawerBottomWidthDeduct", label: "Kitchen bottom width deduction" },
+  { key: "kitchenDrawerBackWidthDeduct", label: "Kitchen back width deduction" },
+  { key: "kitchenDrawerHiddenExtra", label: "Kitchen hidden extra deduction" },
+  { key: "kitchenDrawerBottomDepthDeduct", label: "Kitchen bottom depth deduction" },
+  { key: "kitchenDrawerMinWidth", label: "Kitchen minimum width" },
+  { key: "kitchenDrawerMinDepth", label: "Kitchen minimum depth" },
+  { key: "kitchenDrawerBottomThicknessRatio", label: "Kitchen bottom thickness ratio" },
+  { key: "kitchenDrawerBoxThk", label: "Kitchen drawer box thickness" },
+  { key: "kitchenDrawerBottomYOffset", label: "Kitchen bottom vertical position" },
+  { key: "kitchenDrawerBackHeightThreshold", label: "Kitchen back height threshold" },
+  { key: "kitchenDrawerBackHeightShort", label: "Kitchen short back height" },
+  { key: "kitchenDrawerBackHeightTall", label: "Kitchen tall back height" },
+  { key: "kitchenDrawerBackMaxHeight", label: "Kitchen back maximum height" },
+  { key: "kitchenDrawerBackYOffset", label: "Kitchen back vertical position" },
+  { key: "kitchenDrawerBackInset", label: "Kitchen back depth inset" },
+];
 
 /**
  * Settings → Drawer hardware.
@@ -59,13 +100,58 @@ export function DrawerHardwareCard({
     setSettings({ ...settings, drawerProfiles: normalizeDrawerProfiles(rest), defaultDrawerProfileId });
   };
 
-  /** per-length pattern editing: "39, 71, 250, 467" ↔ number[] */
+  /** per-length pattern editing: "39, 71, 263, 341" ↔ number[] */
   const setLengthPattern = (profile: DrawerSlideProfile, lenCm: number, raw: string) => {
     const vals = raw.split(/[,\s]+/).map((s) => parseFloat(s)).filter((v) => Number.isFinite(v) && v > 0);
+    if (profile.id === DOMICILE_PROFILE_ID) {
+      setSettings(updateSlideHolePattern(settings, String(lenCm), vals));
+      return;
+    }
     const holePatterns = { ...profile.holePatterns };
+    const key = String(lenCm);
+    const parametersByLength = { ...(profile.parametersByLength ?? {}), [key]: { ...(profile.parametersByLength?.[key] ?? {}) } };
     if (vals.length) holePatterns[String(lenCm)] = vals;
-    else delete holePatterns[String(lenCm)];
-    patchProfile(profile.id, { holePatterns });
+    else delete holePatterns[key];
+    if (vals.length) parametersByLength[key].holePatternX = vals;
+    else delete parametersByLength[key].holePatternX;
+    const updatedParameters = Object.keys(parametersByLength[key]).length
+      ? parametersByLength
+      : Object.fromEntries(Object.entries(parametersByLength).filter(([entryKey]) => entryKey !== key));
+    patchProfile(profile.id, { holePatterns, parametersByLength: updatedParameters });
+  };
+
+  const setLengthDeduction = (
+    profile: DrawerSlideProfile,
+    lenCm: number,
+    field: "boxBackDeductByLength" | "boxDepthFixByLength",
+    raw: string,
+  ) => {
+    const values = { ...(profile[field] ?? {}) };
+    const value = Number(raw);
+    if (raw !== "" && Number.isFinite(value) && value >= 0) values[String(lenCm)] = Math.round(value);
+    else delete values[String(lenCm)];
+    const parameterKey = field === "boxBackDeductByLength" ? "drawerBoxBackDeduct" : "drawerBoxDepthFix";
+    const parametersByLength = { ...(profile.parametersByLength ?? {}), [String(lenCm)]: { ...(profile.parametersByLength?.[String(lenCm)] ?? {}) } };
+    if (raw !== "" && Number.isFinite(value) && value >= 0) parametersByLength[String(lenCm)][parameterKey] = Math.round(value);
+    else delete parametersByLength[String(lenCm)][parameterKey];
+    const updatedParameters = Object.keys(parametersByLength[String(lenCm)]).length ? parametersByLength : Object.fromEntries(Object.entries(parametersByLength).filter(([key]) => key !== String(lenCm)));
+    patchProfile(profile.id, field === "boxBackDeductByLength"
+      ? { boxBackDeductByLength: values, parametersByLength: updatedParameters }
+      : { boxDepthFixByLength: values, parametersByLength: updatedParameters });
+  };
+
+  const setLengthParameter = (
+    profile: DrawerSlideProfile,
+    lenCm: number,
+    field: (typeof LENGTH_PARAMETER_FIELDS)[number]["key"],
+    raw: string,
+  ) => {
+    const parametersByLength = { ...(profile.parametersByLength ?? {}), [String(lenCm)]: { ...(profile.parametersByLength?.[String(lenCm)] ?? {}) } };
+    const value = Number(raw);
+    if (raw !== "" && Number.isFinite(value) && value >= 0) parametersByLength[String(lenCm)][field] = value;
+    else delete parametersByLength[String(lenCm)][field];
+    const updatedParameters = Object.keys(parametersByLength[String(lenCm)]).length ? parametersByLength : Object.fromEntries(Object.entries(parametersByLength).filter(([key]) => key !== String(lenCm)));
+    patchProfile(profile.id, { parametersByLength: updatedParameters });
   };
 
   const exportJson = () => {
@@ -107,8 +193,8 @@ export function DrawerHardwareCard({
           <h2 className="card-h"><Wrench size={17} className="text-amber-400" /> Drawer hardware — slide profiles</h2>
           <p className="hint mt-1">
             One entry per slide <b>brand + model</b>. Each profile carries its own hole pattern for every slide length, so different
-            hardware drills differently at the same depth. Drawers pick a profile in <b>Edit Cabinet</b>; drawers without one keep the
-            legacy Settings drilling table. Explicit selections save a hardware snapshot. <b>DOMICILE</b> is an unverified local baseline.
+            hardware drills differently at the same depth. Assign a profile in <b>Edit Cabinet</b>; edits here update assigned drawers
+            immediately. Drawers without a profile use the per-length Settings drilling table. <b>DOMICILE</b> is an unverified local baseline.
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -149,6 +235,9 @@ export function DrawerHardwareCard({
       <div className="mt-4 space-y-2">
         {list.map((p) => {
           const open = openId === p.id;
+          const profileIssues = validateDrawerProfile(p);
+          const profileErrors = profileIssues.filter((issue) => issue.level === "error");
+          const profileWarnings = profileIssues.filter((issue) => issue.level === "warning");
           return (
             <div key={p.id} className="rounded-xl border border-white/[0.07] overflow-hidden">
               <button
@@ -161,6 +250,8 @@ export function DrawerHardwareCard({
                   {p.verified ? <><BadgeCheck size={11} /> verified</> : <><AlertTriangle size={11} /> unverified</>}
                 </Chip>
                 <Chip>{p.lengthsCm.length} lengths</Chip>
+                {profileErrors.length > 0 && <Chip tone="red">{profileErrors.length} errors</Chip>}
+                {profileWarnings.length > 0 && <Chip tone="amber">{profileWarnings.length} warnings</Chip>}
                 {p.archived && <Chip tone="red">archived</Chip>}
                 {settings.defaultDrawerProfileId === p.id && <Chip tone="cyan">default</Chip>}
                 <span className="ml-auto text-[10.5px] text-ink-500">{open ? "close" : "edit"}</span>
@@ -175,7 +266,7 @@ export function DrawerHardwareCard({
                     <Field label="Model / series">
                       <input className="inp" value={p.model} onChange={(e) => patchProfile(p.id, { model: e.target.value })} />
                     </Field>
-                    <Field label="Drawer box width — extra deduction (mm), blank = settings">
+                    <Field label="Default box width back deduction (mm), used when a slide length has no value">
                       <input
                         className="inp"
                         type="number"
@@ -184,7 +275,7 @@ export function DrawerHardwareCard({
                         onChange={(e) => patchProfile(p.id, { boxBackDeduct: e.target.value ? Math.round(+e.target.value) : undefined })}
                       />
                     </Field>
-                    <Field label="Drawer box depth = slide − (mm), blank = settings">
+                    <Field label="Default box depth offset (mm), used when a slide length has no value">
                       <input
                         className="inp"
                         type="number"
@@ -224,19 +315,67 @@ export function DrawerHardwareCard({
 
                   <div>
                     <div className="text-[11px] uppercase tracking-[0.16em] font-semibold text-amber-300/90 mb-1">
-                      Hole X positions per length (mm from the front edge)
+                      Per-length drilling and drawer-box dimensions (mm)
+                    </div>
+                    <div className="hidden sm:grid sm:grid-cols-[62px_minmax(0,1fr)_100px_100px] gap-2 mb-1 text-[10px] text-ink-500">
+                      <span>Slide</span><span>Hole X from front</span><span>Back deduction</span><span>Depth offset</span>
                     </div>
                     <div className="space-y-1.5">
                       {p.lengthsCm.map((cm) => (
-                        <div key={cm} className="flex items-center gap-2">
-                          <span className="w-[62px] shrink-0 font-mono text-[11px] text-ink-400">{cm * 10}mm</span>
+                        <div key={cm} className="grid grid-cols-[48px_minmax(0,1fr)] sm:grid-cols-[62px_minmax(0,1fr)_100px_100px] gap-2 items-center">
+                          <span className="font-mono text-[11px] text-ink-400">{cm * 10}mm</span>
                           <input
-                            className="inp flex-1 font-mono text-[11.5px] !py-1 !px-2"
+                            className="inp font-mono text-[11.5px] !py-1 !px-2"
                             key={`${p.id}-${cm}`}
-                            defaultValue={(p.holePatterns[String(cm)] ?? []).join(", ")}
+                            defaultValue={(p.parametersByLength?.[String(cm)]?.holePatternX ?? p.holePatterns[String(cm)] ?? []).join(", ")}
                             placeholder="39, 71, …"
                             onBlur={(e) => setLengthPattern(p, cm, e.target.value)}
                           />
+                          <input
+                            className="inp !py-1 !px-2 text-[11px]"
+                            type="number"
+                            min="0"
+                            aria-label={`${cm * 10}mm slide box back deduction`}
+                            title="Box width back deduction for this slide length. Blank uses the profile default, then Settings."
+                            placeholder={String(p.boxBackDeduct ?? settings.drawerBoxBackDeduct)}
+                            value={p.parametersByLength?.[String(cm)]?.drawerBoxBackDeduct ?? p.boxBackDeductByLength?.[String(cm)] ?? ""}
+                            onChange={(e) => setLengthDeduction(p, cm, "boxBackDeductByLength", e.target.value)}
+                          />
+                          <input
+                            className="inp !py-1 !px-2 text-[11px]"
+                            type="number"
+                            min="0"
+                            aria-label={`${cm * 10}mm slide box depth offset`}
+                            title="Box depth = slide length minus this offset. Blank uses the profile default, then Settings."
+                            placeholder={String(p.boxDepthFix ?? settings.drawerBoxDepthFix)}
+                            value={p.parametersByLength?.[String(cm)]?.drawerBoxDepthFix ?? p.boxDepthFixByLength?.[String(cm)] ?? ""}
+                            onChange={(e) => setLengthDeduction(p, cm, "boxDepthFixByLength", e.target.value)}
+                          />
+                          <details className="col-span-full rounded-md border border-white/[0.05] bg-black/10 px-2.5 py-1.5">
+                            <summary className="cursor-pointer text-[10.5px] font-medium text-ink-300 hover:text-amber-200">
+                              More drawer parameters · {cm * 10} mm slide
+                            </summary>
+                            <div className="mt-2 grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+                              {LENGTH_PARAMETER_FIELDS.map((field) => {
+                                const configured = p.parametersByLength?.[String(cm)]?.[field.key];
+                                const fallback = Number(settings[field.key]);
+                                return (
+                                  <label key={field.key} className="flex min-w-0 items-center justify-between gap-2 border-b border-white/[0.035] py-1.5">
+                                    <span className="text-[10.5px] leading-snug text-ink-300">{field.label}</span>
+                                    <input
+                                      type="number"
+                                      className="inp !w-[84px] shrink-0 !py-1 !px-1.5 text-right text-[11px]"
+                                      aria-label={`${cm * 10}mm slide ${field.label}`}
+                                      placeholder={Number.isFinite(fallback) ? String(fallback) : "default"}
+                                      value={typeof configured === "number" ? configured : ""}
+                                      onChange={(e) => setLengthParameter(p, cm, field.key, e.target.value)}
+                                    />
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            <p className="mt-2 text-[10px] text-ink-500">Blank fields use the active user’s global setting. These values are saved with this slide profile and length.</p>
+                          </details>
                         </div>
                       ))}
                     </div>
@@ -244,6 +383,14 @@ export function DrawerHardwareCard({
                       Measured from the <b>front edge of the side panel</b> — the same reference the drilling and the validation use.
                       Leave a line empty to fall back to Settings → Drilling for that length.
                     </p>
+                    {profileIssues.length > 0 && (
+                      <div className={`mt-2 rounded-md border p-2 text-[10.5px] ${profileErrors.length ? "border-red-400/25 bg-red-400/[0.04] text-red-200" : "border-amber-400/20 bg-amber-400/[0.04] text-amber-200"}`} role={profileErrors.length ? "alert" : "status"}>
+                        <ul className="space-y-0.5">
+                          {profileIssues.slice(0, 6).map((issue, index) => <li key={`${issue.message}-${index}`}>{issue.message}</li>)}
+                        </ul>
+                        {profileIssues.length > 6 && <div className="mt-1">and {profileIssues.length - 6} more</div>}
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded-lg border border-white/[0.07] p-2.5 space-y-2">

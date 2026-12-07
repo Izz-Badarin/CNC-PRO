@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Copy, Layers, Plus, Trash2, X } from "lucide-react";
-import type { Cabinet, CabinetType } from "../types";
+import type { Cabinet, CabinetType, Settings } from "../types";
 import { DEFAULT_DIMS, makeCabinet, TYPE_META, uid } from "../lib/defaults";
 import { Btn, Chip, Num } from "./ui";
 
@@ -29,11 +29,13 @@ export function PackDialog({
   open,
   onClose,
   onAdd,
+  settings,
   startIndex,
 }: {
   open: boolean;
   onClose: () => void;
   onAdd: (cabs: Cabinet[]) => void;
+  settings: Settings;
   startIndex: number;
 }) {
   const [rows, setRows] = useState<PackRow[]>([blank(), blank(), blank()]);
@@ -48,7 +50,7 @@ export function PackDialog({
     let n = startIndex;
     const cabs = valid.map((r) => {
       const nm = r.name.trim() || `${TYPE_META[r.type].label}-${String(++n).padStart(2, "0")}`;
-      const c = makeCabinet(r.type, r.w, r.h, r.d, nm);
+      const c = makeCabinet(r.type, r.w, r.h, r.d, nm, settings);
       c.qty = Math.max(1, Math.round(r.qty));
       return c;
     });
@@ -101,7 +103,11 @@ export function PackDialog({
                     <select
                       className="inp !py-1 !px-2 text-[12.5px] !w-[150px]"
                       value={r.type}
-                      onChange={(e) => patch(r.id, { type: e.target.value as CabinetType })}
+                      onChange={(e) => {
+                        const type = e.target.value as CabinetType;
+                        const [w, h, d] = TYPE_META[type].dims;
+                        patch(r.id, { type, w, h, d });
+                      }}
                     >
                       {Object.entries(TYPE_META).map(([k, v]) => (
                         <option key={k} value={k}>{v.label}</option>

@@ -23,6 +23,7 @@ import { generateCabinetParts, validateCabinet } from "../lib/model";
 import { Btn, Chip, Empty, Field, Num, Stat } from "../components/ui";
 import { PackDialog } from "../components/PackDialog";
 import { PanelPackDialog } from "../components/PanelPackDialog";
+import { ThreeCanvas } from "../components/ThreeCanvas";
 
 const STATUSES: { v: ProjectStatus; l: string }[] = [
   { v: "draft", l: "Draft" },
@@ -45,7 +46,29 @@ const QUICK: Record<string, [number, number, number][]> = {
     [800, 720, 560],
     [900, 720, 560],
   ],
+  doorBase: [
+    [400, 720, 560],
+    [600, 720, 560],
+    [800, 720, 560],
+    [900, 720, 560],
+  ],
+  sinkBase: [
+    [800, 720, 560],
+    [900, 720, 560],
+    [1000, 720, 560],
+  ],
+  cooktopBase: [
+    [600, 720, 560],
+    [800, 720, 560],
+    [900, 720, 560],
+  ],
   wall: [
+    [400, 720, 350],
+    [600, 720, 350],
+    [800, 720, 350],
+    [900, 720, 350],
+  ],
+  openWall: [
     [400, 720, 350],
     [600, 720, 350],
     [800, 720, 350],
@@ -54,6 +77,10 @@ const QUICK: Record<string, [number, number, number][]> = {
   tall: [
     [600, 2100, 560],
     [600, 2300, 560],
+  ],
+  fridgeHousing: [
+    [900, 2100, 650],
+    [900, 2300, 650],
   ],
 };
 
@@ -93,6 +120,7 @@ export function ProjectTab({
   const [d, setD] = useState(DEFAULT_DIMS[2]);
   const [qty, setQty] = useState(1);
   const [validation, setValidation] = useState<{ cab: string; level: string; msg: string }[] | null>(null);
+  const [selectedCabIds, setSelectedCabIds] = useState<string[]>([]);
   const [newCust, setNewCust] = useState("");
   const [search, setSearch] = useState("");
   const [packOpen, setPackOpen] = useState(false);
@@ -110,7 +138,7 @@ export function ProjectTab({
   };
 
   const add = () => {
-    const c = makeCabinet(type, w, h, d, name || `${TYPE_META[type].label}-${String(cabinets.length + 1).padStart(2, "0")}`);
+    const c = makeCabinet(type, w, h, d, name || `${TYPE_META[type].label}-${String(cabinets.length + 1).padStart(2, "0")}`, settings);
     c.qty = Math.max(1, Math.round(qty));
     addCabinet(c);
     setName("");
@@ -133,6 +161,54 @@ export function ProjectTab({
     cabinets.forEach((c) => m.set(c.id, validateCabinet(c, settings).filter((v) => v.level === "err").length));
     return m;
   }, [cabinets, settings]);
+  const projectValidation = useMemo(() => {
+    const items: { cab: string; level: string; msg: string }[] = [];
+    cabinets.forEach((c) => {
+      validateCabinet(c, settings).forEach((v) => items.push({ cab: c.name, level: v.level, msg: v.msg }));
+    });
+    return items;
+  }, [cabinets, settings]);
+  const projectHealth = useMemo(() => {
+    const errors = projectValidation.filter((v) => v.level === "err").length;
+    const warnings = projectValidation.filter((v) => v.level === "warn").length;
+    if (errors > 0) return { label: "Needs review", tone: "red" as const, errors, warnings };
+    if (warnings > 0) return { label: "Watch list", tone: "amber" as const, errors, warnings };
+    return { label: "Healthy", tone: "green" as const, errors, warnings };
+  }, [projectValidation]);
+  const toggleCabinetSelection = (id: string) => {
+    setSelectedCabIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+  const bulkDuplicateSelected = () => {
+    if (!selectedCabIds.length) return;
+    const ids = new Set(selectedCabIds);
+    setCabinets((cs) => {
+      const next: Cabinet[] = [...cs];
+      cs.forEach((cab) => {
+        if (!ids.has(cab.id)) return;
+        next.push(duplicateCabinet(cab, nextCopyName(cab.name, next.map((x) => x.name))));
+      });
+      return next;
+    });
+    setSelectedCabIds([]);
+  };
+  const bulkDeleteSelected = () => {
+    if (!selectedCabIds.length) return;
+    setCabinets((cs) => cs.filter((cab) => !selectedCabIds.includes(cab.id)));
+    setSelectedCabIds([]);
+  };
+  const bulkSaveSelected = () => {
+    if (!selectedCabIds.length) return;
+    const selected = cabinets.filter((cab) => selectedCabIds.includes(cab.id));
+    setLibrary((l) => [
+      ...l,
+      ...selected.map((cab) => ({
+        id: uid(),
+        name: `${cab.name} — ${cab.width}×${cab.height}×${cab.depth}`,
+        cabinet: duplicateCabinet(cab, cab.name),
+      })),
+    ]);
+    setSelectedCabIds([]);
+  };
 
   const customer = customers.find((c) => c.id === project.customerId) ?? null;
   const quick = QUICK[type] ?? [];
@@ -140,11 +216,14 @@ export function ProjectTab({
     ? cabinets.filter((c) => `${c.name} ${TYPE_META[c.type].label} ${c.width}${c.height}${c.depth}`.toLowerCase().includes(search.toLowerCase()))
     : cabinets;
 
+  const previewCabinet = useMemo(() => makeCabinet(type, w, h, d, `${TYPE_META[type].label} preview`, settings), [type, w, h, d, settings]);
+
   return (
     <>
     <PackDialog
       open={packOpen}
       onClose={() => setPackOpen(false)}
+      settings={settings}
       startIndex={cabinets.length}
       onAdd={(cabs) => cabs.forEach(addCabinet)}
     />
@@ -168,8 +247,12 @@ export function ProjectTab({
                 className="inp"
                 value={type}
                 onChange={(e) => {
-                  // changing the type NEVER alters the dimensions or quantity
-                  setType(e.target.value as CabinetType);
+                  const nextType = e.target.value as CabinetType;
+                  const [nextW, nextH, nextD] = TYPE_META[nextType].dims;
+                  setType(nextType);
+                  setW(nextW);
+                  setH(nextH);
+                  setD(nextD);
                 }}
               >
                 {Object.entries(TYPE_META).map(([k, v]) => (
@@ -177,6 +260,31 @@ export function ProjectTab({
                 ))}
               </select>
             </Field>
+
+            <div className="rounded-2xl border border-white/[0.07] bg-ink-950/60 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="field-label !mb-0">Cabinet preview</span>
+                <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                  {TYPE_META[type].label}
+                </span>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#0a0f18]">
+                <ThreeCanvas
+                  cabinets={[previewCabinet]}
+                  settings={settings}
+                  showDims={true}
+                  doorsOpen={false}
+                  drawersOpen={false}
+                  exploded={false}
+                  followLayout={false}
+                  className="h-40 w-full"
+                />
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px] text-ink-400">
+                <span>{w} × {h} × {d} mm</span>
+                <span>{TYPE_META[type].kick ? "Toe kick" : "Wall mounted"}</span>
+              </div>
+            </div>
 
             {quick.length > 0 && (
               <div>
@@ -416,6 +524,26 @@ export function ProjectTab({
           </div>
         </div>
 
+        <div className="mt-4 rounded-xl border border-white/[0.07] bg-ink-900/60 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] uppercase tracking-[0.12em] text-ink-400">Project health</div>
+              <div className="mt-1 text-[13px] font-semibold text-ink-100">{projectHealth.label}</div>
+            </div>
+            <Chip tone={projectHealth.tone}>{projectHealth.errors} err · {projectHealth.warnings} warn</Chip>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Btn size="sm" onClick={() => setValidation(projectValidation.length ? projectValidation : null)}>Open validation</Btn>
+            {selectedCabIds.length > 0 && (
+              <>
+                <Btn size="sm" onClick={bulkDuplicateSelected}>Duplicate selected</Btn>
+                <Btn size="sm" onClick={bulkSaveSelected}>Save selected to library</Btn>
+                <Btn size="sm" variant="danger" onClick={bulkDeleteSelected}>Delete selected</Btn>
+              </>
+            )}
+          </div>
+        </div>
+
         <div className="flex gap-2.5 mt-4 flex-wrap">
           <Stat label="Lines" value={String(cabinets.length)} />
           <Stat label="Units" value={String(stats.units)} tone="#6ee7b7" />
@@ -458,12 +586,20 @@ export function ProjectTab({
           {filtered.map((c, i) => {
             const pc = generateCabinetParts(c, settings).reduce((a, p) => a + p.qty, 0);
             const errs = issuesByCab.get(c.id) ?? 0;
+            const selected = selectedCabIds.includes(c.id);
             return (
               <div
                 key={c.id}
                 onDoubleClick={() => onEdit(c.id)}
                 className="group flex items-center gap-3 rounded-xl border border-white/[0.06] bg-ink-800/50 px-4 py-3 hover:border-amber-400/40 hover:bg-ink-800 transition-all cursor-pointer"
               >
+                <input
+                  type="checkbox"
+                  className="chk"
+                  checked={selected}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={() => toggleCabinetSelection(c.id)}
+                />
                 <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-sm font-semibold ${errs ? "bg-red-400/15 text-red-300" : "bg-amber-400/10 text-amber-300"}`}>
                   {String(i + 1).padStart(2, "0")}
                 </div>

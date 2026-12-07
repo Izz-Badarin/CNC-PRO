@@ -12,6 +12,8 @@ import {
   coverPanelDims,
   doorDims,
   drawerBank,
+  drawerBoxDims,
+  drawerSettingsFor,
   hasKick,
   isCorner,
   isNotched,
@@ -21,7 +23,7 @@ import {
   stackOn,
   stackedHeights,
 } from "../lib/model";
-import { DEFAULT_DRAWER_PROFILE_ID, defaultDrawerProfiles, plyMaterialById, plyMaterialOf } from "../lib/defaults";
+import { DEFAULT_DRAWER_PROFILE_ID, DEFAULT_MACHINE_PROFILE_ID, DEFAULT_SLIDE_HOLE_PATTERNS, defaultDrawerProfiles, defaultMachineProfiles, plyMaterialById, plyMaterialOf } from "../lib/defaults";
 import { modelBounds } from "./bounds";
 
 /* ================= materials ================= */
@@ -90,11 +92,24 @@ const DEFAULT_SETTINGS_FALLBACK: Settings = {
     { id: "ply-grain", name: "Plywood (grain)", color: "#b78a58", opacity: 1 },
   ],
   defaultPlyId: "ply-default",
-  slideHolePatterns: { "25": [39, 71, 125, 217], "30": [39, 71, 150, 267], "35": [39, 71, 175, 317], "40": [39, 71, 200, 367], "45": [39, 71, 225, 417], "50": [39, 71, 250, 467], kitchen: [38, 61, 261.5, 294.5] },
+  slideHolePatterns: DEFAULT_SLIDE_HOLE_PATTERNS,
   drawerHoleYStart: 60, drawerHoleYStep: 55,
   kitchenHoleYStart: 75, kitchenHoleLastOffset: 55,
   drawerBoxFrontDeduct: 33, drawerBoxBackDeduct: 49, drawerBoxHiddenExtra: 50, drawerBoxDepthFix: 7,
+  drawerBottomThk: 5,
+  drawerSideHeightDeduct: 50, drawerFrontBackHeightDeduct: 25, drawerSideMinHeight: 60, drawerFrontBackMinHeight: 40,
+  drawerBoxMinWidth: 100, drawerBoxMinDepth: 50, drawerGrooveMinLength: 20, drawerBottomWidthExtra: 18,
+  drawerCornerHoleOffset: 7, drawerCornerHoleDiameter: 6,
+  kitchenDrawerBottomWidthDeduct: 108, kitchenDrawerBackWidthDeduct: 120, kitchenDrawerHiddenExtra: 50,
+  kitchenDrawerBottomDepthDeduct: 5, kitchenDrawerMinWidth: 120, kitchenDrawerMinDepth: 60,
+  kitchenDrawerBottomThicknessRatio: 0.8, kitchenDrawerBottomYOffset: 34, kitchenDrawerBackMaxHeight: 120,
+  kitchenDrawerBoxThk: 16.5,
+  kitchenDrawerBackYOffset: 80, kitchenDrawerBackInset: 10, kitchenDrawerBackHeightThreshold: 200,
+  kitchenDrawerBackHeightShort: 68, kitchenDrawerBackHeightTall: 183,
   drawerProfiles: defaultDrawerProfiles(), defaultDrawerProfileId: DEFAULT_DRAWER_PROFILE_ID,
+  machineProfiles: defaultMachineProfiles(), activeMachineProfileId: DEFAULT_MACHINE_PROFILE_ID,
+  cncSimulation: { safeZ: 10, origin: "bottom-left", grooveDepth: 6, tabCount: 4, tabWidth: 12, tabThickness: 2, playbackSpeed: 1, showToolEnvelope: true, showTabMarkers: true },
+  toolpathValidationRecords: [],
   bomWastePct: 10,
 };
 /** per-material opacity 0..1 — below 1 the panels become see-through */
@@ -708,44 +723,46 @@ function buildColumn3D(
       dg.position.set(faceCx, fcy, frontZ);
       const w = faceW;
       const fw = faceW - 2 * gap;
+      const drawerSettings = drawerSettingsFor(dr, S, cab.isKitchen);
       // MDF fronts are opt-in for every drawer. A VISIBLE front sits ON the
       // overlay front plane (like a door, flush with the cabinet face); a
       // HIDDEN front is inlaid inside the carcass so a door can close over it.
       if (dr.frontMdf && cab.hasFronts !== false) {
-        const inset = S.hiddenFrontInset || 30;
-        const fwMdf = dr.hidden ? Math.max(60, w - S.hiddenFrontDeduct) : fw;
+        const inset = drawerSettings.hiddenFrontInset || 30;
+        const fwMdf = dr.hidden ? Math.max(60, w - drawerSettings.hiddenFrontDeduct) : fw;
         const mf = box(fwMdf, fh, S.mdfThk, mats.mdf, "drawer");
         mf.position.z = dr.hidden ? -inset : 0;
         dg.add(mf);
       }
       if (cab.isKitchen) {
         const slideCm = Math.round(dr.slideDepthCm ?? 50);
-        const bd = Math.min(Math.max(60, slideCm * 10 - 5), d - 60);
-        const bot = box(w - 108, S.bodyThk * 0.8, bd, drawerBoxMat, "drawer", false);
-        bot.position.set(0, -fh / 2 + 34, -S.mdfThk / 2 - gap - bd / 2);
+        const bd = Math.min(Math.max(drawerSettings.kitchenDrawerMinDepth, slideCm * 10 - drawerSettings.kitchenDrawerBottomDepthDeduct), d - drawerSettings.kitchenDrawerMinDepth);
+        const bot = box(w - drawerSettings.kitchenDrawerBottomWidthDeduct, drawerSettings.kitchenDrawerBoxThk * drawerSettings.kitchenDrawerBottomThicknessRatio, bd, drawerBoxMat, "drawer", false);
+        bot.position.set(0, -fh / 2 + drawerSettings.kitchenDrawerBottomYOffset, -S.mdfThk / 2 - gap - bd / 2);
         dg.add(bot);
-        const bk = box(w - 120, Math.min(120, fh * 0.5), S.bodyThk * 0.8, drawerBoxMat, "drawer", false);
-        bk.position.set(0, -fh / 2 + 80, -S.mdfThk / 2 - gap - bd + 10);
+        const bk = box(w - drawerSettings.kitchenDrawerBackWidthDeduct, Math.min(drawerSettings.kitchenDrawerBackMaxHeight, fh * 0.5), drawerSettings.kitchenDrawerBoxThk * drawerSettings.kitchenDrawerBottomThicknessRatio, drawerBoxMat, "drawer", false);
+        bk.position.set(0, -fh / 2 + drawerSettings.kitchenDrawerBackYOffset, -S.mdfThk / 2 - gap - bd + drawerSettings.kitchenDrawerBackInset);
         dg.add(bk);
         drawersAcc.push({ node: dg, baseZ: frontZ, dist: bd * 0.6, cur: 0 });
       } else {
-        const slideMm = dr.slideDepthCm * 10;
-        const sd = Math.min(d - 60, slideMm - 7);
-        const boxH = Math.max(70, Math.min(150, dr.frontHeight - 50));
-        const boxW = Math.max(80, w - 90 - (dr.hidden ? 50 : 0));
-        const bL = box(S.drawerThk, boxH, sd, drawerBoxMat, "drawer", false);
-        bL.position.set(-boxW / 2 + S.drawerThk / 2, -fh / 2 + 30 + boxH / 2, -S.mdfThk / 2 - gap - sd / 2);
+        const dims = drawerBoxDims(faceW, dr, S);
+        const sd = Math.min(d - 60, dims.boxD);
+        const boxH = dims.sideH;
+        const boxW = dims.boxW;
+        const bL = box(drawerSettings.drawerThk, boxH, sd, drawerBoxMat, "drawer", false);
+        bL.position.set(-boxW / 2 + drawerSettings.drawerThk / 2, -fh / 2 + 30 + boxH / 2, -S.mdfThk / 2 - gap - sd / 2);
         dg.add(bL);
         const bR = bL.clone();
-        bR.position.x = boxW / 2 - S.drawerThk / 2;
+        bR.position.x = boxW / 2 - drawerSettings.drawerThk / 2;
         dg.add(bR);
-        const bF = box(boxW - 2 * S.drawerThk, boxH, S.drawerThk * 0.8, drawerBoxMat, "drawer", false);
+        const fbH = dims.fbH;
+        const bF = box(boxW - 2 * drawerSettings.drawerThk, fbH, drawerSettings.drawerThk * 0.8, drawerBoxMat, "drawer", false);
         bF.position.set(0, -fh / 2 + 30 + boxH / 2, -S.mdfThk / 2 - gap - 8);
         dg.add(bF);
         const bB = bF.clone();
         bB.position.z = -S.mdfThk / 2 - gap - sd + 8;
         dg.add(bB);
-        const bBot = box(boxW - 2, S.backThk, sd - 10, mats.back, "drawer", false);
+        const bBot = box(boxW - drawerSettings.drawerThk, drawerSettings.drawerBottomThk, sd - 10, mats.back, "drawer", false);
         bBot.position.set(0, -fh / 2 + 30 + 4, -S.mdfThk / 2 - gap - sd / 2);
         dg.add(bBot);
         drawersAcc.push({ node: dg, baseZ: frontZ, dist: sd * 0.62, cur: 0 });
@@ -1136,16 +1153,24 @@ export class CabinetViewer {
   private disposed = false;
   private visible = true;
   private io: IntersectionObserver | null = null;
+  private handleVisibilityChange = () => {
+    if (!document.hidden) this.requestRender();
+  };
 
-  constructor(container: HTMLElement) {
+  private requestRender = () => {
+    if (this.disposed || this.raf || !this.visible || document.hidden) return;
+    this.raf = requestAnimationFrame(this.tick);
+  };
+
+  constructor(container: HTMLElement, quality: "default" | "light" = "default") {
     this.container = container;
     const w = container.clientWidth || 800;
     const h = container.clientHeight || 500;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "light" ? 1.25 : 2));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     container.appendChild(this.renderer.domElement);
@@ -1159,17 +1184,23 @@ export class CabinetViewer {
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = 0.06;
+    this.controls.rotateSpeed = 0.9;
+    this.controls.zoomSpeed = 0.9;
+    this.controls.panSpeed = 0.9;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.015;
     this.controls.minDistance = 0.25;
     this.controls.maxDistance = 55;
     this.controls.target.set(0.8, 0.45, 0);
+    this.controls.addEventListener("change", this.requestRender);
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
     const hemi = new THREE.HemisphereLight("#dfe9ff", "#1b1409", 1.05);
     this.scene.add(hemi);
     this.dirLight = new THREE.DirectionalLight("#fff1da", 2.1);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(2048, 2048);
+    const shadowResolution = quality === "light" ? 1024 : 2048;
+    this.dirLight.shadow.mapSize.set(shadowResolution, shadowResolution);
     this.dirLight.shadow.bias = -0.0004;
     this.scene.add(this.dirLight, this.dirLight.target);
     const fill = new THREE.DirectionalLight("#9db4ff", 0.5);
@@ -1193,35 +1224,46 @@ export class CabinetViewer {
 
     // only render while the canvas is actually on screen — saves CPU/GPU when
     // you are working in the cut list, nesting or settings tabs
-    this.io = new IntersectionObserver((es) => (this.visible = es.some((e) => e.isIntersecting)), { threshold: 0.01 });
+    this.io = new IntersectionObserver((es) => {
+      this.visible = es.some((e) => e.isIntersecting);
+      if (this.visible) this.requestRender();
+    }, { threshold: 0.01 });
     this.io.observe(container);
-
-    const loop = () => {
-      if (this.disposed) return;
-      this.raf = requestAnimationFrame(loop);
-      if (this.visible && !document.hidden) this.tick();
-    };
-    loop();
+    this.requestRender();
   }
 
-  private tick() {
+  private tick = () => {
+    this.raf = 0;
+    if (this.disposed || !this.visible || document.hidden) return;
     this.controls.update();
     const speed = 0.11;
+    let animating = false;
     this.built.forEach((b) => {
       b.doors.forEach((d) => {
         const target = this.doorsOpen ? 1 : 0;
-        d.cur += (target - d.cur) * speed;
+        if (Math.abs(target - d.cur) > 0.001) {
+          d.cur += (target - d.cur) * speed;
+          animating = true;
+        } else {
+          d.cur = target;
+        }
         if (d.mode === "swing") d.node.rotation.y = d.base + d.sign * d.cur * OPEN_ANGLE;
         else d.node.position.x = d.base + d.sign * d.cur * d.dist;
       });
       b.drawers.forEach((dr) => {
         const target = this.drawersOpen ? 1 : 0;
-        dr.cur += (target - dr.cur) * speed;
+        if (Math.abs(target - dr.cur) > 0.001) {
+          dr.cur += (target - dr.cur) * speed;
+          animating = true;
+        } else {
+          dr.cur = target;
+        }
         dr.node.position.z = dr.baseZ + dr.cur * dr.dist;
       });
     });
     this.renderer.render(this.scene, this.camera);
-  }
+    if (animating) this.requestRender();
+  };
 
   private resize() {
     const w = this.container.clientWidth || 800;
@@ -1229,6 +1271,7 @@ export class CabinetViewer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.requestRender();
   }
 
   setData(cabs: Cabinet[], S: Settings, opts: ViewerOptions) {
@@ -1327,12 +1370,14 @@ export class CabinetViewer {
       sc.far = 60;
       sc.updateProjectionMatrix();
     }
+    this.requestRender();
   }
 
   setShowDims(v: boolean) {
     this.dimsFlag = v;
     // honor the current explode state: dims stay hidden while exploded
     this.built.forEach((b) => (b.dims.visible = this.explodedK > 0.01 ? false : v));
+    this.requestRender();
   }
 
   private applyLayers(bc: BuiltCabinet) {
@@ -1353,6 +1398,17 @@ export class CabinetViewer {
     this.layerVis[tag as Tag] = vis;
     this.built.forEach((b) => this.applyLayers(b));
     this.panelGroups.forEach((g) => this.applyVis(g));
+    this.requestRender();
+  }
+
+  setDoorsOpen(open: boolean) {
+    this.doorsOpen = open;
+    this.requestRender();
+  }
+
+  setDrawersOpen(open: boolean) {
+    this.drawersOpen = open;
+    this.requestRender();
   }
 
   setView(preset: "iso" | "top" | "front" | "side" | "left" | "reset") {
@@ -1369,6 +1425,7 @@ export class CabinetViewer {
     this.controls.target.copy(this.center);
     this.camera.position.copy(this.center.clone().addScaledVector(d, dist));
     this.controls.update();
+    this.requestRender();
   }
 
   /**
@@ -1435,6 +1492,7 @@ export class CabinetViewer {
     });
     if (entering || leaving) this.reframe();
     this.explodedK = k;
+    this.requestRender();
   }
 
   /** re-fit camera target + framing to the current physical bounds */
@@ -1448,6 +1506,7 @@ export class CabinetViewer {
       this.dirLight.target.position.copy(this.center);
     }
     this.controls.target.copy(this.center);
+    this.requestRender();
   }
 
   /**
@@ -1470,6 +1529,7 @@ export class CabinetViewer {
     cancelAnimationFrame(this.raf);
     this.io?.disconnect();
     this.ro.disconnect();
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
     this.built.forEach((b) => disposeObject(b.group));
     this.panelGroups.forEach((g) => disposeObject(g));
     this.panelGroups = [];

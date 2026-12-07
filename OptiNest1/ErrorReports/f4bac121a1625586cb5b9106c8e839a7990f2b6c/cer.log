@@ -1,0 +1,40 @@
+[07/19/26 18:10:59] info     ================= cer started =================
+[07/19/26 18:10:59] info     C:\Program Files\Autodesk\AutoCAD 2027\cer.dll, 7.2.4+20251128.8f05bb68.927
+[07/19/26 18:10:59] info     Setting key SP/SDK_VERSION, value 7.2.4+20251128.8f05bb68.927 (maxCount 1)
+[07/19/26 18:10:59] info     Setting key SP/PRODUCT_NAME_HASH, value f4bac121a1625586cb5b9106c8e839a7990f2b6c (maxCount 1)
+[07/19/26 18:10:59] info     Setting key SP/RUNTIME_ARCH, value 1 (maxCount 1)
+[07/19/26 18:10:59] info     Set senddmp exe path to C:\Program Files\Autodesk\AutoCAD 2027\CER\senddmp.exe
+[07/19/26 18:10:59] info     The cer_service exe C:\Program Files\Autodesk\AutoCAD 2027\CER\service\cer_service.exe is not in folder C:\Program Files\Autodesk\AutoCAD 2027\CER\, it's not a sandbox
+[07/19/26 18:10:59] info     Set upi exe path to C:\Program Files\Autodesk\AutoCAD 2027\CER\upi.exe
+[07/19/26 18:10:59] info     launching C:\Program Files\Autodesk\AutoCAD 2027\CER\upi.exe --cmd=get-device-id C:\Users\Badarin\AppData\Local\Temp\15FCE767F24F74D1\Temp\upi_deviceid2
+[07/19/26 18:11:00] info     Set deviceID2 to 7DFC8A029F46DCA8851B1BFC49F7D47349EE3F699D8B5CCCF53419165E43F845&EC4BAED7FA415CA9D0ED4F4F89E3B2CE4E5665A4411CB9F8175D13E44F473C1F&3AB5E6C58731C7372612743C43763E06E64ED40F4E62421834396F7069F61B36
+[07/19/26 18:11:00] info     Setting key SP/DEVICEID2, value 7DFC8A029F46DCA8851B1BFC49F7D47349EE3F699D8B5CCCF53419165E43F845&EC4BAED7FA415CA9D0ED4F4F89E3B2CE4E5665A4411CB9F8175D13E44F473C1F&3AB5E6C58731C7372612743C43763E06E64ED40F4E62421834396F7069F61B36 (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/UUID, value f4bac121a1625586cb5b9106c8e839a7990f2b6c7DFC8A029F46DCA8851B1BFC49F7D47349EE3F699D8B5CCCF53419165E43F845&EC4BAED7FA415CA9D0ED4F4F89E3B2CE4E5665A4411CB9F8175D13E44F473C1F&3AB5E6C58731C7372612743C43763E06E64ED40F4E62421834396F7069F61B36 (maxCount 1)
+[07/19/26 18:11:00] info     Set senddmp exe path to C:\Program Files\Autodesk\AutoCAD 2027\CER\senddmp.exe
+[07/19/26 18:11:00] info     The cer_service exe C:\Program Files\Autodesk\AutoCAD 2027\CER\service\cer_service.exe is not in folder C:\Program Files\Autodesk\AutoCAD 2027\CER\, it's not a sandbox
+[07/19/26 18:11:00] info     launching C:\Program Files\Autodesk\AutoCAD 2027\CER\upi.exe "C:\Program Files\Autodesk\AutoCAD 2027\en-US\UPI\upiconfig.xml" C:\Users\Badarin\AppData\Local\Temp\15FCE767F24F74D1\Temp\upi_info.xml
+[07/19/26 18:11:00] info     Setting key SP/UPI_PRODUCT, value ACD (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/UPI_RELEASE, value 2027 (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/UPI_MASTER, value {28B89EEF-A101-0409-2102-CF3F3A09B77D} (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/UPI_BUILD, value 26.0.60.0.0 (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/UPI_FULL_XML, value <?xml version="1.0"?><upipackage><upivalue version="1.0" type="product" requestingapp="true"><level name="productline" id="ACD"><level name="release" id="2027"><level name="master" id="{28B89EEF-A101-0409-2102-CF3F3A09B77D}"><level name="build" id="26.0.60.0.0"/></level></level></level></upivalue>
+<upi_error>Error loading C:\Program Files\Autodesk\UPI\upiconfig.xml</upi_error><upivalue version="1.0" type="product"><level name="productline" id="PLC0000036"><level name="release" id="3"><level name="master" id="WIN64"><level name="build" id="5.1.4.0"/></level></level></level></upivalue>
+<upivalue version="1.0" type="product"><level name="productline" id="ARCHDESK"><level name="release" id="2027"><level name="master" id="{28B89EEE-A104-0000-5102-CF3F3A09B77D}"><level name="build" id="8.9.46.0"/></level></level></level></upivalue>
+<upivalue version="1.0" type="product"><level name="productline" id="ACD"><level name="release" id="2027"><level name="master" id="{28B89EEF-A101-0409-1102-CF3F3A09B77D}"><level name="build" id="26.0.60.0.0"/></level></level></level></upivalue>
+<upivalue version="1.0" type="product"><level name="productline" id="ACD"><level name="release" id="2027"><level name="master" id="{28B89EEF-A101-0000-0102-CF3F3A09B77D}"><level name="build" id="26.0.60.0.0"/></level></level></level></upivalue>
+</upipackage> (maxCount 1)
+[07/19/26 18:11:00] info     set legacy options: /APPICON "C:\Program Files\Autodesk\AutoCAD 2027\AcBrandRes.dll" /APPICONID 1
+[07/19/26 18:11:00] info     Setting key RP/AppIcon, value C:\Program Files\Autodesk\AutoCAD 2027\AcBrandRes.dll (maxCount 1)
+[07/19/26 18:11:00] info     Setting key RP/AppIconId, value 1 (maxCount 1)
+[07/19/26 18:11:00] info     Setting key RP/CadSettingsRegPath, value Software\Autodesk\AutoCAD\R26.0\ACAD-A101:409\CadManagerControl\CustomerErrorReport (maxCount 1)
+[07/19/26 18:11:00] info     Setting key RP/AppLocaleId, value 1033 (maxCount 1)
+[07/19/26 18:11:00] info     Setting key RP/AppXML, value <ProductInformation name ="AutoCAD" build_version="X.60.0.0(x64)" registry_version="26.0" install_id_string="15FCE767F24F74D1" registry_localeID="1033" git_commit_id="90c984aa66a571142ee0757584bac517eec2175a" /> (maxCount 100)
+[07/19/26 18:11:00] info     Setting key SP/THEME_TYPE, value Blue (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/EXCEPTION_INFO_POINTER, value 140733594043672 (maxCount 1)
+[07/19/26 18:11:00] info     Setting key SP/THREAD_ID, value 4294967295 (maxCount 1)
+[07/19/26 18:11:00] info     Get key SP/THREAD_ID, index 0: "4294967295"
+[07/19/26 18:11:00] info     Setting key SP/WER, value 0 (maxCount 1)
+[07/19/26 18:11:00] info     Get key SP/WER, index 0: "0"
+[07/19/26 18:11:00] info     Registered C:\Program Files\Autodesk\AutoCAD 2027\cer.dll as WER runtime exception module
+[07/19/26 18:11:00] info     Current ErrorMode is 32769
+[07/19/26 18:11:00] debug    Receiver ping: pong

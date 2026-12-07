@@ -3,11 +3,12 @@ import { layout3DCabs } from "../src/lib/layout3d";
 import { DEFAULT_PLY_ID, DEFAULT_SETTINGS, applyWaste, bomOrderQty, bomWasteItem, doorHingeCount, duplicateCabinet, makeCabinet, migrateSettings, plyMaterialById, wastePctOf } from "../src/lib/defaults";
 import { buildDxf, buildDxfForSheet } from "../src/lib/dxf";
 import { buildSideSvg, layoutCabs, overlapBoxes, panelPositions } from "../src/tabs/View2DTab";
-import { bomReportHtml, frontElevationHtml, frontElevationDxf, frontElevationSvg, projectJson, readProjectFile } from "../src/lib/export";
+import { bomReportHtml, cutListCsv, frontElevationHtml, frontElevationDxf, frontElevationSvg, projectJson, readProjectFile } from "../src/lib/export";
 import { explodedReportHtml } from "../src/lib/explodedReport";
+import { bomCostKey, formatBomMoney, normalizeBomCurrency, sanitizeBomUnitCosts } from "../src/lib/bomCosting";
 import * as THREE from "three";
 import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
-import { allParts, allPartsMerged, applyManualRotation, backThkOf, bandLengthMm, canonicalPartId, carcassDepth, coverCenterX, coverPanelDims, doorDims, doorMaterial, drillOps, frontThk, fullDoorAutoDims, generateCabinetParts, generatePanelParts, glassDoorRefs, kickH, railShelfYs, resolveSlidePatternX, rotatePartManual, rotatePartOnce, stackOn, stackedHeights, totalBandingM, validateCabinet } from "../src/lib/model";
+import { allParts, allPartsMerged, applyManualRotation, backThkOf, bandLengthMm, canonicalPartId, carcassDepth, coverCenterX, coverPanelDims, doorDims, doorMaterial, drillOps, frontThk, fullDoorAutoDims, generateCabinetParts, generatePanelParts, glassDoorRefs, kickH, partToggleId, railShelfYs, resolveSlidePatternX, rotatePartManual, rotatePartOnce, stackOn, stackedHeights, totalBandingM, validateCabinet } from "../src/lib/model";
 import type { Cabinet, PanelItem, Part } from "../src/types";
 import { nestParts, layoutIsValid, sheetDimsFor } from "../src/lib/nesting";
 import type { Settings } from "../src/types";
@@ -100,9 +101,34 @@ const S: Settings = { ...DEFAULT_SETTINGS };
   const z = c.rows[0].columns[0];
   z.shelves = 2;
   z.drawers = [];
+  c.rows[0].columns = [z];
   const ops = drillOps([c], S).filter((o) => o.type === "shelf");
   const per = 2 * 2 * Math.max(1, Math.round(S.shelfHolesPerSide)) * 2;
   check("shelf pins count", ops.length === per, `${ops.length} vs ${per}`);
+}
+
+/* ============ default cabinet interiors: drawer base + oven tower ============ */
+{
+  const base = makeCabinet("base", 600, 720, 560, "DefaultBase");
+  const baseDrawers = base.rows[0].columns[0].drawers;
+  check("base default has three visible drawers", baseDrawers.length === 3 && baseDrawers.every((drawer) => drawer.frontMdf) && base.hasFronts);
+  check("base drawer fronts fill the cabinet section", baseDrawers.reduce((sum, drawer) => sum + drawer.frontHeight, 0) === base.rows[0].h);
+  const tall = makeCabinet("tall", 600, 2100, 560, "DefaultOvenTower");
+  check("oven tower has standard drawer and appliance zones", JSON.stringify(tall.rows.map((section) => section.h)) === "[300,300,600,400,500]");
+  check("oven tower has two 300mm drawer fronts", tall.rows.slice(0, 2).every((section) => section.columns[0].drawers[0]?.frontHeight === 300 && section.columns[0].drawers[0]?.frontMdf));
+  check("oven and microwave zones are open", [tall.rows[2], tall.rows[3]].every((section) => section.columns[0].drawers.length === 0 && section.columns[0].shelves === 0));
+  check("oven tower top storage has a shelf", (tall.rows[4]?.columns[0].shelves ?? 0) > 0);
+  const doorBase = makeCabinet("doorBase", 600, 720, 560, "DefaultDoorBase");
+  check("door base has double doors and a shelf", doorBase.rows[0].columns[0].door?.type === "double" && doorBase.rows[0].columns[0].shelves > 0 && doorBase.hasFronts);
+  const sinkBase = makeCabinet("sinkBase", 900, 720, 560, "DefaultSinkBase");
+  check("sink base has double doors and clear interior", sinkBase.rows[0].columns[0].door?.type === "double" && sinkBase.rows[0].columns[0].shelves === 0);
+  const cooktopBase = makeCabinet("cooktopBase", 800, 720, 560, "DefaultCooktopBase");
+  const cooktopDrawers = cooktopBase.rows[0].columns[0].drawers;
+  check("cooktop base has shallow top and two deep drawers", cooktopDrawers.length === 3 && cooktopDrawers[0].frontHeight < cooktopDrawers[1].frontHeight && cooktopDrawers.every((drawer) => drawer.frontMdf));
+  const openWall = makeCabinet("openWall", 600, 720, 350, "DefaultOpenWall");
+  check("open wall cabinet has open shelves", openWall.rows[0].columns[0].shelves >= 2 && !openWall.hasFronts);
+  const fridge = makeCabinet("fridgeHousing", 900, 2100, 650, "DefaultFridgeHousing");
+  check("fridge housing has 1800mm appliance opening and top storage bay", fridge.rows.map((section) => section.h).join(",") === "1800,300" && fridge.rows[1].columns[0].drawers.length === 0);
 }
 
 /* 5 — manual shelf Y: holes land at the given Y */
@@ -214,7 +240,7 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 }
 /* 43 — sizeOverride: nest-only size change flows to nesting + DXF, not 3D */
 {
-  const c = makeCabinet("base", 600, 720, 560, "SizeOverride");
+  const c = makeCabinet("custom", 600, 720, 560, "SizeOverride");
   const base = allParts([c], S);
   const tgt = base.find((p) => p.shape === "rect");
   check("sizeOverride: test cabinet has rect parts", !!tgt, "parts=" + base.length);
@@ -343,7 +369,7 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 
 /* 16 — Phase 3: glass-door reference holes (H) — dashed, not drilled */
 {
-  const c = makeCabinet("tall", 600, 1000, 560, "Glass");
+  const c = makeCabinet("custom", 600, 620, 560, "Glass");
   c.rows[0].columns[0].door = {
     type: "single",
     style: "overlay",
@@ -367,7 +393,7 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 
 /* 17 — Phase 4: DXF keeps the default plywood group (J) + glass reference text (H) */
 {
-  const c = makeCabinet("tall", 600, 1000, 560, "Dxf");
+  const c = makeCabinet("custom", 600, 620, 560, "Dxf");
   c.rows[0].columns[0].door = {
     type: "single",
     style: "overlay",
@@ -399,7 +425,7 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 
 /* 18 — Phase 5: bend length = total banded-edge length (I) */
 {
-  const parts = generateCabinetParts(makeCabinet("tall", 600, 1000, 560, "Bend"), S);
+  const parts = generateCabinetParts(makeCabinet("custom", 600, 1000, 560, "Bend"), S);
   const side = parts.find((p) => p.name === "Side panel L");
   check("bend: side panel banded on one edge = its length", side ? Math.abs(bandLengthMm(side) - side.h) < 0.01 : false, side ? `${bandLengthMm(side)} vs ${side.h}` : "no side");
   const shelf = parts.find((p) => p.name.startsWith("Shelf"));
@@ -618,7 +644,8 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 {
   // neutral cabinet name — the word "glass" in the DXF is ONLY acceptable if
   // the user named their own cabinet that way
-  const c = makeCabinet("tall", 600, 1000, 560, "GdCab");
+  const c = makeCabinet("custom", 600, 620, 560, "GdCab");
+  c.rows[0].columns = [c.rows[0].columns[0]];
   c.rows[0].columns[0].door = {
     type: "single",
     style: "overlay",
@@ -645,12 +672,14 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 {
   const c = makeCabinet("base", 600, 720, 560, "BandEdge");
   const z = c.rows[0].columns[0];
+  c.rows[0].columns = [z];
   z.drawers = [{ id: "d1", hidden: false, frontHeight: 220, slideDepthCm: 35, frontMdf: true }];
   z.door = null;
   const parts = allParts([c], S);
   const L = parts.find((p) => p.name === "Side panel L")!;
   const R = parts.find((p) => p.name === "Side panel R")!;
   // rotated L: front edge (x=D) maps to y'=0 = BOTTOM; mirrored R: front (x=0) maps to y'=D = TOP
+  check("slide hole front edge is explicit after automatic rotation", L.drawerSlideFrontEdge === "bottom" && R.drawerSlideFrontEdge === "top", `${L.drawerSlideFrontEdge}/${R.drawerSlideFrontEdge}`);
   check("band L: front edge = bottom after rotation", L.band.bottom === true && !L.band.top, JSON.stringify(L.band));
   check("band R: front edge = top after rotation (mirrored)", R.band.top === true && !R.band.bottom, JSON.stringify(R.band));
   // slide holes are measured FROM the front edge: on the rotated L panel the
@@ -663,24 +692,42 @@ const S: Settings = { ...DEFAULT_SETTINGS };
   check("band L: slide holes measured from the front edge (bottom) = 35cm pattern", JSON.stringify(slideY.map((v) => Math.round(v))) === JSON.stringify(pat35), slideY.join(","));
   const slideYR = R.holes.filter((h) => h.kind === "slide").map((h) => R.h - h.y).sort((a, b) => a - b);
   check("band R: mirrored slide holes measured from the front edge (top) = 35cm pattern", JSON.stringify(slideYR.map((v) => Math.round(v))) === JSON.stringify(pat35), slideYR.join(","));
+
+  const customFront = makeCabinet("base", 600, 720, 560, "CustomSlideFront");
+  customFront.rows[0].columns[0].drawers = [{
+    id: "custom-front", hidden: false, frontHeight: 220, slideDepthCm: 50, frontMdf: true,
+    holePatternX: [80, 160, 280, 420],
+  }];
+  customFront.rows[0].columns[0].door = null;
+  const customParts = allParts([customFront], S);
+  const customL = customParts.find((p) => p.name === "Side panel L")!;
+  const customR = customParts.find((p) => p.name === "Side panel R")!;
+  check("custom slide offsets beyond 60mm keep explicit front edge on both sides",
+    customL.drawerSlideFrontEdge === "bottom" && customR.drawerSlideFrontEdge === "top",
+    `${customL.drawerSlideFrontEdge}/${customR.drawerSlideFrontEdge}`);
+  check("custom left slide holes preserve distances from front",
+    JSON.stringify(customL.holes.filter((hole) => hole.kind === "slide").map((hole) => Math.round(hole.y)).sort((a, b) => a - b)) === JSON.stringify([80, 160, 280, 420]));
+  check("custom right slide holes preserve distances from mirrored front",
+    JSON.stringify(customR.holes.filter((hole) => hole.kind === "slide").map((hole) => Math.round(customR.h - hole.y)).sort((a, b) => a - b)) === JSON.stringify([80, 160, 280, 420]));
 }
 
 /* 25 — span panels keep grain along the span (no auto-rotation); oak backs lock
    their grain and orient long-side-first so the nester never rotates them wrong */
 {
-  const c = makeCabinet("base", 900, 720, 560, "SpanGrain");
+  const c = makeCabinet("custom", 900, 720, 560, "SpanGrain");
+  c.rows[0].columns = [c.rows[0].columns[0]];
   const parts = allParts([c], S);
   const top = parts.find((p) => p.name === "Top")!;
   check("Top keeps w=span (not rotated)", Math.abs(top.w - (900 - 2 * S.bodyThk)) < 0.01 && top.w > top.h, `${top.w}x${top.h}`);
   const shelf = parts.find((p) => p.name.startsWith("Shelf"))!;
   check("Shelf keeps w=span", shelf.w > shelf.h, `${shelf.w}x${shelf.h}`);
   const S2: Settings = { ...S, plyMaterials: [...(S.plyMaterials ?? []), { id: "ply-oak", name: "Oak", color: "#c9a06a", opacity: 1, solid: false }] };
-  const oak = makeCabinet("base", 600, 720, 560, "OakBack");
+  const oak = makeCabinet("custom", 600, 720, 560, "OakBack");
   oak.matId = "ply-oak";
   const backOak = allParts([oak], S2).find((p) => p.name === "Back")!;
   check("oak back: grain locked (follows the oak rule)", backOak.grain === true);
   check("oak back: long side along Length", backOak.w >= backOak.h, `${backOak.w}x${backOak.h}`);
-  const backWhite = allParts([makeCabinet("base", 600, 720, 560, "WBack")], S2).find((p) => p.name === "Back")!;
+  const backWhite = allParts([makeCabinet("custom", 600, 720, 560, "WBack")], S2).find((p) => p.name === "Back")!;
   check("white back: grain free (unchanged)", backWhite.grain === false);
 }
 
@@ -689,12 +736,12 @@ const S: Settings = { ...DEFAULT_SETTINGS };
 {
   const S2: Settings = { ...S, bodyThk: 18, backThk: 5, plyMaterials: [...(S.plyMaterials ?? []), { id: "ply-oak", name: "Oak", color: "#c9a06a", opacity: 1, solid: false }] };
   // default: veneer (unchanged behavior)
-  const ven = makeCabinet("base", 600, 720, 560, "VenBack");
+  const ven = makeCabinet("custom", 600, 720, 560, "VenBack");
   const venBack = allParts([ven], S2).find((p) => p.name === "Back")!;
   check("veneer back (default): material 'back' @ backThk", venBack.material === "back" && venBack.thickness === 5, `${venBack.material}@${venBack.thickness}`);
   check("veneer back (default): carcass depth deducts 5mm", Math.abs(carcassDepth(ven, S2) - (560 - 5)) < 0.01, `${carcassDepth(ven, S2)}`);
   // plywood back override
-  const c = makeCabinet("base", 600, 720, 560, "PlyBack");
+  const c = makeCabinet("custom", 600, 720, 560, "PlyBack");
   c.backMaterial = "plywood";
   c.matId = "ply-oak";
   const back = allParts([c], S2).find((p) => p.name === "Back")!;
@@ -704,7 +751,7 @@ const S: Settings = { ...DEFAULT_SETTINGS };
   check("plywood back: grain locked (oak rule)", back.grain === true);
   check("plywood back: carcass depth deducts 18mm", Math.abs(carcassDepth(c, S2) - (560 - 18)) < 0.01, `${carcassDepth(c, S2)}`);
   // stacked boxes: every box back follows the override
-  const st = makeCabinet("base", 600, 720, 560, "PlyBackStack");
+  const st = makeCabinet("custom", 600, 720, 560, "PlyBackStack");
   st.backMaterial = "plywood";
   st.stack = [360, 360];
   const stackBacks = allParts([st], S2).filter((p) => p.name.startsWith("Back"));
@@ -1004,6 +1051,7 @@ const S: Settings = { ...DEFAULT_SETTINGS };
   // manual rotation swaps L/W, keeps every hole inside, remaps band Top→Right
   const man = rotatePartManual(sideL);
   check("rotation: manual 90° swaps W/H", man.w === sideL.h && man.h === sideL.w, `${sideL.w}×${sideL.h} → ${man.w}×${man.h}`);
+  check("rotation: slide-hole front edge follows manual rotation", man.drawerSlideFrontEdge === "left", String(man.drawerSlideFrontEdge));
   check("rotation: hole count preserved", man.holes.length === sideL.holes.length);
   check("rotation: every hole stays inside the panel", man.holes.every((h) => h.x >= 0 && h.y >= 0 && h.x <= man.w && h.y <= man.h));
   check("rotation: note marks the manual pass", man.note.includes("manual 90°"), man.note);
@@ -1081,10 +1129,10 @@ const autoShotTest = captureCabinetShots(makeCabinet("custom", 900, 720, 560, "C
 {
   const tall = makeCabinet("tall", 600, 2200, 560, "TallHinge");
   tall.hasToeKick = true;
-  tall.rows[0].columns[0].door = { type: "single", style: "overlay", swing: "left", material: "mdf", mdfThk: S.mdfThk, hingeBrand: "Universal 35mm", hasHandle: false, handlePos: "center", full: true } as any;
+  tall.rows[0].columns[0] = { ...tall.rows[0].columns[0], drawers: [], shelves: 0, door: { type: "single", style: "overlay", swing: "left", material: "mdf", mdfThk: S.mdfThk, hingeBrand: "Universal 35mm", hasHandle: false, handlePos: "center", full: true } as any };
   const short = makeCabinet("base", 600, 720, 560, "ShortHinge");
   short.hasToeKick = true;
-  short.rows[0].columns[0].door = { type: "single", style: "overlay", swing: "right", material: "glass", mdfThk: S.mdfThk, hingeBrand: "Universal 35mm", hasHandle: false, handlePos: "center" } as any;
+  short.rows[0].columns[0] = { ...short.rows[0].columns[0], drawers: [], shelves: 0, door: { type: "single", style: "overlay", swing: "right", material: "glass", mdfThk: S.mdfThk, hingeBrand: "Universal 35mm", hasHandle: false, handlePos: "center" } as any };
   const both = [tall, short];
   const html = explodedReportHtml(both, S, [], {}, null, null, {}, {});
 
@@ -1168,6 +1216,27 @@ const autoShotTest = captureCabinetShots(makeCabinet("custom", 900, 720, 560, "C
   check("waste: exploded report has Net/Order columns", explodedReportHtml([c], S).includes("Order (+10%)"));
 }
 
+/* ============ BOM project costing: prices round-trip into reports ============ */
+{
+  const key = bomCostKey("Materials", "Plywood White (2440×1220)", "sheets");
+  check("BOM costing: item key normalizes multiplication signs", key === bomCostKey("Materials", "Plywood White (2440x1220)", "sheets"));
+  check("BOM costing: currency code normalizes or falls back", normalizeBomCurrency("jod") === "JOD" && normalizeBomCurrency("bad!") === "USD");
+  check("BOM costing: invalid/negative saved prices are discarded", Object.keys(sanitizeBomUnitCosts({ good: 3.5, negative: -1, nan: NaN, text: "5" })).join() === "good");
+  check("BOM costing: formatted amounts include currency and value", formatBomMoney(1234.5, "JOD").includes("JOD") && /1[,.]?234/.test(formatBomMoney(1234.5, "JOD")));
+  const c = makeCabinet("base", 600, 720, 560, "Cost");
+  const pricedProject = { name: "Cost estimate", type: "Kitchen", customerId: null, status: "draft" as const, notes: "", bomCurrency: "JOD", bomUnitCosts: { [key]: 25 } };
+  const report = bomReportHtml([c], S, [], {}, pricedProject);
+  check("BOM costing: full report includes priced rows and currency subtotal", report.includes("Unit cost") && report.includes("Extended cost") && report.includes("JOD") && report.includes("priced lines only") && report.includes("JOD 25.00"));
+}
+
+/* ============ Cabinet depth: 50mm minimum ============ */
+{
+  const cab = makeCabinet("custom", 600, 720, 50, "Shallow");
+  check("cabinet depth: 50mm is accepted", !validateCabinet(cab, S).some((issue) => issue.msg.includes("depth must be at least 50mm")));
+  cab.depth = 49;
+  check("cabinet depth: below 50mm is blocked", validateCabinet(cab, S).some((issue) => issue.level === "err" && issue.msg.includes("depth must be at least 50mm")));
+}
+
 /* ============ BOM: waste applies ONLY to edge banding / shelf pins / hinges ============ */
 {
   check("wasteItem: edge banding / shelf pins / hinges get waste", bomWasteItem("Edge banding - Oak") && bomWasteItem("Shelf pins (32mm)") && bomWasteItem("Hinges - Universal 35mm"));
@@ -1184,6 +1253,7 @@ const autoShotTest = captureCabinetShots(makeCabinet("custom", 900, 720, 560, "C
   const c = makeCabinet("custom", 600, 2000, 560, "RailBom");
   const z = c.rows[0].columns[0];
   z.rail = "suits"; // single rail spanning the column's clear width
+  c.rows[0].columns = [z];
   const html = bomReportHtml([c], S);
   // inner width = 600 - 2*bodyThk(16.5) = 567mm → 0.567 m → rounded to 0.6 m
   check("rail BOM: hanging rails shown in meters", html.includes("Hanging rails") && html.includes("0.6") && html.includes(">m<"), "");
@@ -1191,12 +1261,14 @@ const autoShotTest = captureCabinetShots(makeCabinet("custom", 900, 720, 560, "C
   // double rail = 2 rails → 2 × 567mm = 1134mm → 1.1 m
   const d = makeCabinet("custom", 600, 2000, 560, "RailBomD");
   d.rows[0].columns[0].rail = "double";
+  d.rows[0].columns = [d.rows[0].columns[0]];
   const htmlD = bomReportHtml([d], S);
   check("rail BOM: double rail counted as 2 rails in meters", htmlD.includes("Hanging rails") && htmlD.includes("1.1") && htmlD.includes(">m<"), "");
   // cabinet qty multiplies the rail length
   const q = makeCabinet("custom", 600, 2000, 560, "RailBomQ");
   q.qty = 3;
   q.rows[0].columns[0].rail = "suits";
+  q.rows[0].columns = [q.rows[0].columns[0]];
   const htmlQ = bomReportHtml([q], S);
   check("rail BOM: cabinet qty multiplies rail meters", htmlQ.includes("Hanging rails") && htmlQ.includes("1.7") && htmlQ.includes(">m<"), "");
 }
@@ -1233,6 +1305,8 @@ const autoShotTest = captureCabinetShots(makeCabinet("custom", 900, 720, 560, "C
 
 const roundTripPanels = (async () => {
   const cabs = [makeCabinet("base", 600, 720, 560, "Saved-01")];
+  const firstPart = allPartsMerged(cabs, S)[0];
+  const cutListOverrides = { [partToggleId(firstPart)]: { number: 42, qty: 7 } };
   const project = {
     name: "RoundTrip",
     type: "kitchen",
@@ -1243,12 +1317,27 @@ const roundTripPanels = (async () => {
       { id: "p1", name: "Oak Panel", side: "L", w: 1200, h: 600, thk: 0, mat: "mdf", finish: "oak" },
     ],
   } as any;
-  const json = projectJson(cabs, S, project);
+  const backupSettings = { ...S, sheetMargin: 12 };
+  const customers = [{ id: "customer-1", name: "Backup customer" }] as any;
+  const library = [{ id: "library-1", name: "Backup cabinet", cabinet: cabs[0], builtin: false }] as any;
+  const grain = { "backup-part": true };
+  const rotation = { "backup-part": true };
+  const skipNest = { "backup-part": true };
+  const sizeOverride = { "backup-part": { w: 510, h: 310 } };
+  const json = projectJson(cabs, backupSettings, project, customers, library, grain, rotation, skipNest, sizeOverride, cutListOverrides);
   const data = JSON.parse(json);
   check("save json includes project.panels", Array.isArray(data.project?.panels) && data.project.panels.length === 1);
+  const overridden = allPartsMerged(cabs, S, {}, [], {}, {}, {}, cutListOverrides).find((p) => partToggleId(p) === partToggleId(firstPart));
+  check("cut-list number and quantity overrides reach merged part", overridden?.partNumber === 42 && overridden.qty === 7);
+  const csvRow = cutListCsv(cabs, S, {}, [], {}, {}, cutListOverrides).split("\r\n").find((row) => row.startsWith('"42",'));
+  check("cut-list CSV exports edited number and quantity", !!csvRow && csvRow.includes(',"7",'));
   const loaded = await readProjectFile(new File([json], "project.json", { type: "application/json" }));
   check("load returns project with panels", loaded.project?.panels?.length === 1 && loaded.project.panels[0].name === "Oak Panel");
   check("load still returns cabinets", loaded.cabinets.length === 1 && loaded.cabinets[0].id === cabs[0].id);
+  check("backup restores settings and customers", loaded.settings?.sheetMargin === 12 && loaded.customers?.[0]?.id === "customer-1");
+  check("backup restores custom library", loaded.library?.[0]?.id === "library-1");
+  check("backup restores grain, rotation and nest overrides", loaded.grain?.["backup-part"] && loaded.rotation?.["backup-part"] && loaded.skipNest?.["backup-part"] && loaded.sizeOverride?.["backup-part"]?.w === 510);
+  check("load preserves cut-list number and quantity", loaded.cutListOverrides?.[partToggleId(firstPart)]?.number === 42 && loaded.cutListOverrides?.[partToggleId(firstPart)]?.qty === 7);
 })();
 
 /* ============ BOM: hinges counted ONCE (no drillOps double-count) ============ */
@@ -1299,12 +1388,18 @@ const drawerRegression = (async () => {
   // 1 — shared resolver precedence
   check("resolver: per-drawer override wins", JSON.stringify(resolveSlidePatternX({ slideDepthCm: 35, holePatternX: [50, 120, 300] }, false, S)) === JSON.stringify([50, 120, 300]));
   check("resolver: kitchen@50cm uses the kitchen pattern (38 first)", resolveSlidePatternX({ slideDepthCm: 50 }, true, S)[0] === 38);
-  check("resolver: kitchen drawer on OTHER depth follows the per-depth table", resolveSlidePatternX({ slideDepthCm: 40 }, true, S)[3] === 367);
-  check("resolver: standard drawer follows the per-depth table", resolveSlidePatternX({ slideDepthCm: 40 }, false, S)[3] === 367);
-  // every slide depth must have its OWN distinct pattern (a merge once
-  // regressed 25/30/35 and 40/45 back to identical rows)
-  const patsList = ["25", "30", "35", "40", "45", "50"].map((k) => JSON.stringify(S.slideHolePatterns[k]));
-  check("per-depth patterns are ALL distinct", new Set(patsList).size === 6, patsList.join(" vs "));
+  check("resolver: kitchen drawer on OTHER depth follows the per-depth table", resolveSlidePatternX({ slideDepthCm: 40 }, true, S)[3] === 263);
+  check("resolver: standard drawer follows the per-depth table", resolveSlidePatternX({ slideDepthCm: 40 }, false, S)[3] === 263);
+  const expectedPatterns = [
+    [39, 71, 167, 231],
+    [39, 71, 167, 231],
+    [39, 71, 167, 231],
+    [39, 71, 167, 263],
+    [39, 71, 167, 263],
+    [39, 71, 263, 341],
+  ];
+  const actualPatterns = ["25", "30", "35", "40", "45", "50"].map((k) => S.slideHolePatterns[k]);
+  check("per-depth patterns match drawer reference", JSON.stringify(actualPatterns) === JSON.stringify(expectedPatterns), JSON.stringify(actualPatterns));
 
   // 2 — per-drawer override reaches the drill operations (3 X × 2 sides)
   const c1 = makeCabinet("base", 600, 720, 560, "DrwOverride");

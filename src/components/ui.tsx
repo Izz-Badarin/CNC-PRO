@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import { Children, cloneElement, Fragment, isValidElement, useId, type ReactNode } from "react";
 import { Inbox } from "lucide-react";
 import { cn } from "../utils/cn";
 
@@ -11,6 +11,11 @@ export function Btn({
   className,
   title,
   disabled,
+  type = "button",
+  ariaLabel,
+  ariaPressed,
+  ariaExpanded,
+  ariaControls,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -19,9 +24,14 @@ export function Btn({
   className?: string;
   title?: string;
   disabled?: boolean;
+  type?: "button" | "submit" | "reset";
+  ariaLabel?: string;
+  ariaPressed?: boolean;
+  ariaExpanded?: boolean;
+  ariaControls?: string;
 }) {
   const base =
-    "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all duration-150 active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none select-none";
+    "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(15,23,42,0.8)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070b12] disabled:opacity-40 disabled:pointer-events-none select-none";
   const sizes = { sm: "px-2.5 py-1.5 text-[12px]", md: "px-4 py-2 text-[13px]" };
   const variants = {
     default: "bg-ink-700 text-ink-100 hover:bg-ink-600 border border-white/[0.06]",
@@ -33,17 +43,73 @@ export function Btn({
     ghost: "text-ink-300 hover:text-ink-100 hover:bg-white/5",
   };
   return (
-    <button onClick={onClick} title={title} disabled={disabled} className={cn(base, sizes[size], variants[variant], className)}>
+    <button
+      type={type}
+      onClick={onClick}
+      title={title}
+      aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
+      disabled={disabled}
+      className={cn(base, sizes[size], variants[variant], className)}
+    >
       {children}
     </button>
   );
 }
 
-export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+function countFormControls(node: ReactNode): number {
+  let count = 0;
+  Children.forEach(node, (child) => {
+    if (!isValidElement<Record<string, unknown>>(child)) return;
+    if (child.type === Num || (typeof child.type === "string" && ["input", "select", "textarea"].includes(child.type))) {
+      count++;
+    } else if (typeof child.type === "string" || child.type === Fragment) {
+      count += countFormControls(child.props.children as ReactNode);
+    }
+  });
+  return count;
+}
+
+function labelFormControl(node: ReactNode, id: string, labelId: string, descriptionId?: string): ReactNode {
+  return Children.map(node, (child) => {
+    if (!isValidElement<Record<string, unknown>>(child)) return child;
+    if (child.type === Num || (typeof child.type === "string" && ["input", "select", "textarea"].includes(child.type))) {
+      return cloneElement(child, {
+        id: (child.props.id as string | undefined) ?? id,
+        "aria-labelledby": (child.props["aria-labelledby"] as string | undefined) ?? labelId,
+        "aria-describedby": (child.props["aria-describedby"] as string | undefined) ?? descriptionId,
+      });
+    }
+    if (typeof child.type === "string" || child.type === Fragment) {
+      return cloneElement(child, {}, labelFormControl(child.props.children as ReactNode, id, labelId, descriptionId));
+    }
+    return child;
+  });
+}
+
+export function Field({
+  label,
+  children,
+  className,
+  description,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+  description?: string;
+}) {
+  const fieldId = useId();
+  const labelId = `${fieldId}-label`;
+  const descriptionId = description ? `${fieldId}-description` : undefined;
+  const hasSingleControl = countFormControls(children) === 1;
+  const labeledChildren = hasSingleControl ? labelFormControl(children, fieldId, labelId) : children;
   return (
     <div className={className}>
-      <label className="field-label">{label}</label>
-      {children}
+      <label id={labelId} htmlFor={hasSingleControl ? fieldId : undefined} className="field-label">{label}</label>
+      {description && <span id={descriptionId} className="mb-1 block text-[10px] text-ink-400">{description}</span>}
+      {labeledChildren}
     </div>
   );
 }
@@ -55,6 +121,13 @@ export function Num({
   max,
   step = 1,
   className,
+  id,
+  name,
+  disabled,
+  required,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -62,11 +135,14 @@ export function Num({
   max?: number;
   step?: number;
   className?: string;
+  id?: string;
+  name?: string;
+  disabled?: boolean;
+  required?: boolean;
+  "aria-labelledby"?: string;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
 }) {
-  // no min/max clamping — any value can be typed freely
-  void min;
-  void max;
-  void step;
   // Draft typing: while the user edits, the raw text is kept locally so clearing
   // the field does NOT immediately write 0 into the cabinet (which used to fire
   // re-nesting / validation on garbage mid-typing). Valid numbers commit live;
@@ -76,7 +152,18 @@ export function Num({
   return (
     <input
       type="number"
-      step="any"
+      id={id}
+      name={name}
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      required={required}
+      inputMode="decimal"
+      aria-labelledby={ariaLabelledBy}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
+      aria-invalid={draft !== null && draft.trim() !== "" && !Number.isFinite(Number(draft))}
       className={cn("inp", className)}
       value={draft !== null ? draft : canonical}
       onChange={(e) => {

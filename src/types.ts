@@ -6,6 +6,11 @@ export type CabinetType =
   | "cornerBase"
   | "cornerWall"
   | "baseDoorFixed"
+  | "doorBase"
+  | "sinkBase"
+  | "cooktopBase"
+  | "openWall"
+  | "fridgeHousing"
   | "L"
   | "C";
 
@@ -18,6 +23,8 @@ export interface DrawerSpec {
   frontHeight: number;
   hidden: boolean;
   slideDepthCm: number;
+  /** Kitchen drawer hole rule: true/false overrides the automatic last-drawer selection. */
+  isLastDrawer?: boolean;
   /** generate the MDF front for this drawer — OFF by default for hidden and normal drawers */
   frontMdf?: boolean;
   /**
@@ -33,23 +40,23 @@ export interface DrawerSpec {
    * pattern from Settings → Drilling (or the selected hardware profile).
    */
   holePatternX?: number[];
+  /** Per-drawer box deductions (mm); undefined inherits from the slide profile/settings. */
+  boxBackDeductOverride?: number;
+  boxDepthFixOverride?: number;
   /**
    * Drawer-slide HARDWARE profile id (Settings → Drawer hardware). When set, the
-   * profile supplies the slide-hole X pattern for this drawer's length and its
-   * drawer-box deductions. Leave undefined to use the project default profile.
+   * profile supplies the live slide-hole X pattern for this drawer's length and
+   * its drawer-box deductions. When unset, hole positions use Settings → Drilling.
    */
   profileId?: string;
-  /** Profile id this drawer was built with — kept with the project so re-pointing
-   *  a drawer at other hardware stays visible instead of happening silently. */
+  /** Profile id this drawer was assigned to. */
   pinnedProfileId?: string;
   /**
-   * Content signature of the profile at the moment this drawer was pointed at it
-   * (`profileSignature`). If the library entry is edited afterwards the signature
-   * stops matching and validation WARNS — the numbers in use are then no longer
-   * the ones the drawer was built with.
+   * Content signature when assigned. Kept for compatibility and to warn when
+   * the live profile has changed since assignment.
    */
   pinnedProfileSig?: string;
-  /** Detached manufacturing snapshot; library edits cannot change assigned hardware. */
+  /** Recovery copy used only if the assigned profile is later removed from the library. */
   profileSnapshot?: DrawerSlideProfile;
 }
 
@@ -82,10 +89,61 @@ export interface DrawerSlideProfile {
   boxBackDeduct?: number;
   /** drawer box depth = slide length − this (mm) — undefined = Settings value */
   boxDepthFix?: number;
+  /** Per-length box width back deduction (mm); overrides boxBackDeduct for that slide length. */
+  boxBackDeductByLength?: Record<string, number>;
+  /** Per-length drawer depth offset (mm); overrides boxDepthFix for that slide length. */
+  boxDepthFixByLength?: Record<string, number>;
+  /** Manufacturing and drilling settings keyed by slide length in cm. */
+  parametersByLength?: Record<string, DrawerLengthParameters>;
   /** free-text engineering note shown in the profile editor */
   notes?: string;
   /** archived profiles stay on cabinets already using them but leave the pickers */
   archived?: boolean;
+}
+
+export interface DrawerLengthParameters {
+  drawerThk?: number;
+  drawerBottomThk?: number;
+  drawerSideHeightDeduct?: number;
+  drawerFrontBackHeightDeduct?: number;
+  drawerSideMinHeight?: number;
+  drawerFrontBackMinHeight?: number;
+  drawerBoxMinWidth?: number;
+  drawerBoxMinDepth?: number;
+  drawerGrooveMinLength?: number;
+  drawerBottomWidthExtra?: number;
+  drawerCornerHoleOffset?: number;
+  drawerCornerHoleDiameter?: number;
+  hiddenFrontDeduct?: number;
+  hiddenFrontInset?: number;
+  slideHoleDiameter?: number;
+  grooveWidth?: number;
+  grooveFromBottom?: number;
+  grooveShorter?: number;
+  drawerHoleYStart?: number;
+  drawerHoleYStep?: number;
+  kitchenHoleYStart?: number;
+  kitchenHoleLastOffset?: number;
+  drawerBoxFrontDeduct?: number;
+  drawerBoxBackDeduct?: number;
+  drawerBoxHiddenExtra?: number;
+  drawerBoxDepthFix?: number;
+  kitchenDrawerBottomWidthDeduct?: number;
+  kitchenDrawerBackWidthDeduct?: number;
+  kitchenDrawerHiddenExtra?: number;
+  kitchenDrawerBottomDepthDeduct?: number;
+  kitchenDrawerMinWidth?: number;
+  kitchenDrawerMinDepth?: number;
+  kitchenDrawerBottomThicknessRatio?: number;
+  kitchenDrawerBoxThk?: number;
+  kitchenDrawerBottomYOffset?: number;
+  kitchenDrawerBackMaxHeight?: number;
+  kitchenDrawerBackYOffset?: number;
+  kitchenDrawerBackInset?: number;
+  kitchenDrawerBackHeightThreshold?: number;
+  kitchenDrawerBackHeightShort?: number;
+  kitchenDrawerBackHeightTall?: number;
+  holePatternX?: number[];
 }
 
 export type DoorType = "single" | "double" | "sliding";
@@ -290,6 +348,8 @@ export interface Cabinet {
   slot?: "none" | "left" | "right" | "both";
   /** per-cabinet slot distance from front override (mm) — null/undefined = global Settings.slotFromFront */
   slotFromFront?: number | null;
+  /** CNC openings attached to matching generated panels; coordinates use each panel's pre-rotation lower-left origin. */
+  cutouts?: CabinetCutout[];
   /**
    * Stacked boxes: when set (array of box heights, bottom → top), the cabinet is
    * built as SEPARATE boxes bolted on top of each other — each box with its own
@@ -358,6 +418,9 @@ export interface ProjectInfo {
   customerId: string | null;
   status: ProjectStatus;
   notes: string;
+  /** Currency code and per-line unit prices for the project BOM estimate. */
+  bomCurrency?: string;
+  bomUnitCosts?: Record<string, number>;
   /** raw panels added to the project (independent of any cabinet) */
   panels?: PanelItem[];
 }
@@ -396,6 +459,62 @@ export interface PlywoodMaterial {
   solid?: boolean;
   /** wood-grain texture direction in the 3D view: 0° = horizontal, 90° = vertical */
   grainRot?: 0 | 90;
+}
+
+export interface MachineToolProfile {
+  id: string;
+  name: string;
+  controller: CncController;
+  toolLibraryId?: string;
+  operationToolingId?: string;
+  spindleSpeed: number;
+  spindleSpeedConfigured: boolean;
+  toolDiameter: number;
+  maxStepDown: number;
+  feedRate: number;
+  plungeRate: number;
+  rapidRate: number;
+  tools: MachineToolSlot[];
+  activeCutToolNumber: number;
+  /** 0 means no dedicated drill is assigned; holes are routed with the active cutter. */
+  activeDrillToolNumber: number;
+}
+
+export type CncController = "grbl" | "mach3" | "linuxcnc" | "syntec-atc" | "artcam-atc";
+
+export interface MachineToolSlot {
+  toolNumber: number;
+  name: string;
+  kind: "router" | "drill";
+  enabled: boolean;
+  diameter: number;
+  /** Original tool-library prose, retained for imported TDB entries. */
+  sourceDescription?: string;
+  /** TDB maximum step-down in mm. */
+  sourceValue?: number;
+  sourceStepOverMm?: number;
+  sourceSpindleSpeedRpm?: number;
+  sourceFeedRateMmPerSec?: number;
+  sourcePlungeRateMmPerSec?: number;
+  maxStepDown: number;
+  stepOverPercent: number;
+  spindleSpeed: number;
+  feedRate: number;
+  plungeRate: number;
+  passDepth?: number;
+}
+
+export interface ToolpathValidationRecord {
+  id: string;
+  jobName: string;
+  partKey: string;
+  geometrySignature: string;
+  profileId: string;
+  appCutDistanceMm: number;
+  appEstimatedSeconds: number;
+  referenceCutDistanceMm: number;
+  referenceSeconds: number;
+  recordedAt: string;
 }
 
 export interface Settings {
@@ -512,6 +631,32 @@ export interface Settings {
   drawerBoxHiddenExtra: number;
   /** drawer box depth = slide length − this offset */
   drawerBoxDepthFix: number;
+  drawerBottomThk: number;
+  drawerSideHeightDeduct: number;
+  drawerFrontBackHeightDeduct: number;
+  drawerSideMinHeight: number;
+  drawerFrontBackMinHeight: number;
+  drawerBoxMinWidth: number;
+  drawerBoxMinDepth: number;
+  drawerGrooveMinLength: number;
+  drawerBottomWidthExtra: number;
+  drawerCornerHoleOffset: number;
+  drawerCornerHoleDiameter: number;
+  kitchenDrawerBottomWidthDeduct: number;
+  kitchenDrawerBackWidthDeduct: number;
+  kitchenDrawerHiddenExtra: number;
+  kitchenDrawerBottomDepthDeduct: number;
+  kitchenDrawerMinWidth: number;
+  kitchenDrawerMinDepth: number;
+  kitchenDrawerBottomThicknessRatio: number;
+  kitchenDrawerBoxThk: number;
+  kitchenDrawerBottomYOffset: number;
+  kitchenDrawerBackMaxHeight: number;
+  kitchenDrawerBackYOffset: number;
+  kitchenDrawerBackInset: number;
+  kitchenDrawerBackHeightThreshold: number;
+  kitchenDrawerBackHeightShort: number;
+  kitchenDrawerBackHeightTall: number;
   /* ---- drawer slide HARDWARE profiles (local brands + documented models) ---- */
   /** every slide profile available in this project (DOMICILE ships built in) */
   drawerProfiles: DrawerSlideProfile[];
@@ -520,7 +665,27 @@ export interface Settings {
   /* ---- BOM waste / loss allowance ---- */
   /** waste % added on the "Order" qty — applied ONLY to edge banding, shelf pins and universal hinges; every other BOM line is ordered at exact net */
   bomWastePct: number;
+  /** Local machine presets for preview-only toolpath and cycle-time estimates. */
+  machineProfiles: MachineToolProfile[];
+  activeMachineProfileId: string;
+  cncSimulation: CncSimulationSettings;
+  /** User-entered comparison results from trusted CAM/simulated real jobs. */
+  toolpathValidationRecords: ToolpathValidationRecord[];
 }
+
+export interface CncSimulationSettings {
+  safeZ: number;
+  origin: WorkOriginSetting;
+  grooveDepth: number;
+  tabCount: number;
+  tabWidth: number;
+  tabThickness: number;
+  playbackSpeed: number;
+  showToolEnvelope: boolean;
+  showTabMarkers: boolean;
+}
+
+export type WorkOriginSetting = "bottom-left" | "bottom-right" | "top-left" | "top-right";
 
 /* ---------- parts ---------- */
 
@@ -544,6 +709,26 @@ export interface Groove {
   width: number;
   /** "drawer" (default) = slide groove · "slot" = full-height linear slot (DXF SLOT layer) */
   kind?: "drawer" | "slot";
+}
+
+export interface CutoutGeometry {
+  id: string;
+  shape: "rect" | "circle";
+  /** rectangle lower-left X or circle center X, in mm from the panel's left edge */
+  x: number;
+  /** rectangle lower-left Y or circle center Y, in mm from the panel's bottom edge */
+  y: number;
+  width?: number;
+  height?: number;
+  diameter?: number;
+  label?: string;
+}
+
+export interface CabinetCutout extends CutoutGeometry {
+  /** Generated part name and dimensions before cut-list rotation; all identical matches receive this cutout. */
+  partName: string;
+  partW: number;
+  partH: number;
 }
 
 export interface Banding {
@@ -574,10 +759,17 @@ export interface Part {
   band: Banding;
   holes: Hole[];
   grooves: Groove[];
+  cutouts?: CutoutGeometry[];
   shape: "rect" | "poly";
   outline: [number, number][];
   grain: boolean;
   note: string;
+  /** Nominal hardware slide length for drawer-side CNC groove machining. */
+  drawerSlideLengthMm?: number;
+  /** Part-local axis of the drawer slide groove; rotated with the part geometry. */
+  drawerSlideAxis?: "x" | "y";
+  /** Part-local physical edge facing the cabinet front for drawer slide holes. */
+  drawerSlideFrontEdge?: "top" | "right" | "bottom" | "left";
   /**
    * reference part (rule H) — e.g. a glass door's hinge-cup positions.
    * Rendered DASHED everywhere, labelled "not drilled", and excluded from
@@ -598,6 +790,8 @@ export interface Part {
    * override — callers fall back to canonicalPartId(p).
    */
   canonicalId?: string;
+  /** Optional user-assigned cut-list line number. */
+  partNumber?: number | null;
   /**
    * Nest-only size override from the cut list: the Length/Width used for sheet
    * nesting and DXF output (NOT the 3D model geometry — w/h here may differ

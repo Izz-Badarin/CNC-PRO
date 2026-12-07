@@ -1,0 +1,1372 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1015
+  9
+$HANDSEED
+  5
+      45
+  0
+ENDSEC
+  0
+SECTION
+  2
+TABLES
+  0
+TABLE
+  2
+VPORT
+  5
+1
+100
+AcDbSymbolTable
+ 70
+     1
+  0
+VPORT
+  5
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbViewportTableRecord
+  2
+*Active
+ 70
+     0
+ 12
+610
+ 22
+1220
+ 40
+2684
+ 41
+0.5
+  0
+ENDTAB
+  0
+TABLE
+  2
+LTYPE
+  5
+3
+100
+AcDbSymbolTable
+ 70
+     2
+  0
+LTYPE
+  5
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+ByBlock
+ 70
+     0
+  0
+LTYPE
+  5
+5
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+ByLayer
+ 70
+     0
+  0
+ENDTAB
+  0
+TABLE
+  2
+LAYER
+  5
+6
+100
+AcDbSymbolTable
+ 70
+     1
+  0
+LAYER
+  5
+7
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+0
+ 70
+     0
+390
+
+  0
+ENDTAB
+  0
+TABLE
+  2
+STYLE
+  5
+8
+100
+AcDbSymbolTable
+ 70
+     1
+  0
+STYLE
+  5
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbTextStyleTableRecord
+  2
+Standard
+ 70
+     0
+  3
+txt
+  0
+ENDTAB
+  0
+TABLE
+  2
+VIEW
+  5
+A
+100
+AcDbSymbolTable
+ 70
+     0
+  0
+ENDTAB
+  0
+TABLE
+  2
+UCS
+  5
+B
+100
+AcDbSymbolTable
+ 70
+     0
+  0
+ENDTAB
+  0
+TABLE
+  2
+APPID
+  5
+C
+100
+AcDbSymbolTable
+ 70
+     2
+  0
+APPID
+  5
+D
+100
+AcDbSymbolTableRecord
+100
+AcDbRegAppTableRecord
+  2
+ACAD
+ 70
+     0
+  0
+APPID
+  5
+E
+100
+AcDbSymbolTableRecord
+100
+AcDbRegAppTableRecord
+  2
+PE_URL
+ 70
+     0
+  0
+ENDTAB
+  0
+TABLE
+  2
+DIMSTYLE
+  5
+F
+100
+AcDbSymbolTable
+ 70
+     0
+100
+AcDbDimStyleTable
+  0
+ENDTAB
+  0
+TABLE
+  2
+BLOCK_RECORD
+  5
+10
+100
+AcDbSymbolTable
+ 70
+2
+  0
+BLOCK_RECORD
+  5
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*Model_Space
+  0
+BLOCK_RECORD
+  5
+12
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*Paper_Space
+  0
+ENDTAB
+  0
+ENDSEC
+  0
+SECTION
+  2
+BLOCKS
+  0
+BLOCK
+  5
+13
+100
+AcDbEntity
+100
+AcDbBlockBegin
+  2
+*Model_Space
+  0
+ENDBLK
+  5
+14
+100
+AcDbEntity
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+15
+100
+AcDbEntity
+100
+AcDbBlockBegin
+  2
+*Paper_Space
+  0
+ENDBLK
+  5
+16
+100
+AcDbEntity
+100
+AcDbBlockEnd
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+LWPOLYLINE
+  5
+17
+100
+AcDbEntity
+  8
+PANEL
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+0
+ 20
+0
+ 10
+1220
+ 20
+0
+ 10
+1220
+ 20
+2440
+ 10
+0
+ 20
+2440
+  0
+LWPOLYLINE
+  5
+18
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbPolyline
+ 90
+8
+ 70
+0
+ 10
+1215.900000000001
+ 20
+1155.9
+ 10
+1215.900000000001
+ 20
+2435.900000000001
+ 10
+1215.900000000001
+ 20
+2435.900000000001
+ 10
+625.8999999999987
+ 20
+2435.900000000001
+ 10
+625.8999999999987
+ 20
+2435.900000000001
+ 10
+625.8999999999987
+ 20
+1155.9
+ 10
+625.8999999999987
+ 20
+1155.9
+ 10
+1215.900000000001
+ 20
+1155.9
+  0
+CIRCLE
+  5
+19
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+1443.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+1A
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+1443.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+1B
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+1475.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+1C
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+1475.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+1D
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+1507.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+1E
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+1507.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+1F
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+1763.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+20
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+1763.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+21
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+1795.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+22
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+1795.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+23
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+1827.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+24
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+1827.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+25
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+2083.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+26
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+2083.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+27
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+2115.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+28
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+2115.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+29
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+664.8999999999987
+ 20
+2147.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+CIRCLE
+  5
+2A
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+1176.899999999998
+ 20
+2147.899999999997
+ 30
+0
+ 40
+2.449999999999818
+  0
+LWPOLYLINE
+  5
+2B
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbPolyline
+ 90
+8
+ 70
+0
+ 10
+71.79999999998199
+ 20
+2435.900000000001
+ 10
+71.79999999998199
+ 20
+935.9000000000006
+ 10
+71.79999999998199
+ 20
+935.9000000000006
+ 10
+621.7999999999829
+ 20
+935.9000000000006
+ 10
+621.7999999999829
+ 20
+935.9000000000006
+ 10
+621.7999999999829
+ 20
+2435.900000000001
+ 10
+621.7999999999829
+ 20
+2435.900000000001
+ 10
+71.79999999998199
+ 20
+2435.900000000001
+  0
+CIRCLE
+  5
+2C
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+2092.900000000005
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+2D
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+2092.900000000005
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+2E
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+2060.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+2F
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+2060.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+30
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+2028.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+31
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+2028.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+32
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+1717.900000000005
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+33
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+1717.900000000005
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+34
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+1685.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+35
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+1685.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+36
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+1653.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+37
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+1653.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+38
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+1342.900000000005
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+39
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+1342.900000000005
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+3A
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+1310.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+3B
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+1310.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+3C
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+582.7999999999829
+ 20
+1278.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+CIRCLE
+  5
+3D
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbCircle
+ 10
+110.7999999999829
+ 20
+1278.900000000004
+ 30
+0
+ 40
+2.449999999998908
+  0
+LWPOLYLINE
+  5
+3E
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbPolyline
+ 90
+8
+ 70
+0
+ 10
+96.80000000000018
+ 20
+850.6000000000013
+ 10
+96.80000000000018
+ 20
+4.100000000001273
+ 10
+96.80000000000018
+ 20
+4.100000000001273
+ 10
+666.8000000000011
+ 20
+4.100000000001273
+ 10
+666.8000000000011
+ 20
+4.100000000001273
+ 10
+666.8000000000011
+ 20
+850.6000000000013
+ 10
+666.8000000000011
+ 20
+850.6000000000013
+ 10
+96.80000000000018
+ 20
+850.6000000000013
+  0
+LWPOLYLINE
+  5
+3F
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbPolyline
+ 90
+8
+ 70
+0
+ 10
+1215.9
+ 20
+4.099999999999454
+ 10
+1215.9
+ 20
+990.5999999999996
+ 10
+1215.9
+ 20
+990.5999999999996
+ 10
+670.8999999999996
+ 20
+990.5999999999996
+ 10
+670.8999999999996
+ 20
+990.5999999999996
+ 10
+670.8999999999996
+ 20
+4.099999999999454
+ 10
+670.8999999999996
+ 20
+4.099999999999454
+ 10
+1215.9
+ 20
+4.099999999999454
+  0
+LWPOLYLINE
+  5
+40
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbPolyline
+ 90
+8
+ 70
+0
+ 10
+725.9000000000124
+ 20
+1151.800000000001
+ 10
+725.9000000000124
+ 20
+1001.800000000001
+ 10
+725.9000000000124
+ 20
+1001.800000000001
+ 10
+1215.900000000012
+ 20
+1001.800000000002
+ 10
+1215.900000000012
+ 20
+1001.800000000002
+ 10
+1215.900000000012
+ 20
+1151.800000000002
+ 10
+1215.900000000012
+ 20
+1151.800000000002
+ 10
+725.9000000000124
+ 20
+1151.800000000001
+  0
+LWPOLYLINE
+  5
+41
+100
+AcDbEntity
+  8
+cabinets_plywood_nolabel
+ 62
+250
+100
+AcDbPolyline
+ 90
+8
+ 70
+0
+ 10
+-735.9000000000142
+ 20
+1139.800000000001
+ 10
+-1205.900000000012
+ 20
+1139.800000000002
+ 10
+-1205.900000000012
+ 20
+1139.800000000002
+ 10
+-1205.900000000012
+ 20
+1134.100000000001
+ 10
+-1205.900000000012
+ 20
+1134.100000000001
+ 10
+-735.9000000000142
+ 20
+1134.100000000001
+ 10
+-735.9000000000142
+ 20
+1134.100000000001
+ 10
+-735.9000000000142
+ 20
+1139.800000000001
+210
+0
+220
+0
+230
+-1
+  0
+ENDSEC
+  0
+SECTION
+  2
+OBJECTS
+  0
+DICTIONARY
+  5
+42
+100
+AcDbDictionary
+  3
+ACAD_GROUP
+350
+43
+  3
+ACAD_MLINESTYLE
+350
+44
+  0
+DICTIONARY
+  5
+43
+100
+AcDbDictionary
+  0
+DICTIONARY
+  5
+44
+100
+AcDbDictionary
+  0
+ENDSEC
+  0
+EOF
